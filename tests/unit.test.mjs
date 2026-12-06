@@ -55,9 +55,9 @@ test("Pro üyelik fiyatları segmente göre", () => {
   assert.equal(applyDiscount(1000, 25), 750);
   const campaign = normalizeContent({ pricing: { freeMode: true } });
   assert.equal(proPrice(campaign, 1, "yearly"), 0, "kampanya modunda Pro ücretsiz");
-  assert.equal(content.pricing.freeListings, 3);
+  assert.equal(content.pricing.freeListings, 1);
   assert.equal(normalizeContent({ pricing: { freeListings: 500 } }).pricing.freeListings, 30);
-  assert.deepEqual(planFeatures(content)[0], ["İlan sayısı", "3 ilan", "Sınırsız ilan"]);
+  assert.deepEqual(planFeatures(content)[0], ["İlan sayısı", "1 ilan", "Sınırsız ilan"]);
 
   // Eski (ilan paketi) varsayılan fiyatlar hiç değiştirilmemişse yenileriyle değişir; değiştirilmişse korunur.
   const oldTiers = {

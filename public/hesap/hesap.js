@@ -1025,7 +1025,7 @@ function planBanner() {
       "p",
       {},
       h("strong", {}, "Ücretsiz plan"),
-      ` · ${plan.open} / ${plan.listings} ilan yayında ya da onayda.`,
+      ` · ${plan.open} ilan yayında ya da onayda (ücretsiz planda en fazla ${plan.listings}).`,
       full ? " Yeni ilan için Pro'ya geçin ya da bir ilanı yayından kaldırın." : "",
     ),
     h("a", { class: `btn btn-sm ${full ? "btn-action" : "btn-light"}`, href: "#paketim" }, ic("crown"), "Pro'ya geç"),

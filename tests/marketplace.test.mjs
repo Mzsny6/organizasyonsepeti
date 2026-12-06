@@ -127,7 +127,7 @@ test("organizatör kaydı, ücretsiz ilan, promosyonla Pro üyelik ve onay", asy
   let me = (await organizer.get("/api/account/me")).data;
   assert.equal(me.plan.pro, false);
   assert.equal(me.plan.open, 1);
-  assert.equal(me.plan.listings, 3, "ücretsiz planda 3 ilan");
+  assert.equal(me.plan.listings, 1, "ücretsiz planda 1 ilan");
   assert.equal(me.plan.segment, 2, "fotoğrafçı orta segmentte");
 
   // Promosyon kodu yalnızca Pro üyelikte geçerli; MAYA3AY ile 3 ay Pro ücretsiz
@@ -596,27 +596,28 @@ test("paketler: sayfa, ücretsiz plan sınırı, yönetici Pro hediyesi ve kampa
       title: `Doğum günü palyaço gösterisi ${n}`,
       phone: "0532 444 55 66",
     });
-  for (const n of [1, 2, 3]) assert.equal((await add(n)).status, 201);
-  const blocked = await add(4);
-  assert.equal(blocked.status, 403, "ücretsiz planda 3 ilan sınırı");
+  assert.equal((await add(1)).status, 201);
+  const blocked = await add(2);
+  assert.equal(blocked.status, 403, "ücretsiz planda 1 ilan sınırı");
   assert.match(blocked.data.error, /Pro/);
 
   let me = (await firm.get("/api/account/me")).data;
-  assert.deepEqual([me.plan.open, me.plan.listings, me.plan.segment], [3, 3, 3]);
+  assert.deepEqual([me.plan.open, me.plan.listings, me.plan.segment], [1, 1, 3]);
 
   // Yönetici Pro hediye eder → sınırsız ilan
   const gift = await admin.post(`/api/admin/users/${me.user.id}/pro`, { days: 30 });
   assert.equal(gift.status, 200, JSON.stringify(gift.data));
-  assert.equal((await add(4)).status, 201);
+  for (const n of [2, 3]) assert.equal((await add(n)).status, 201);
   assert.equal((await admin.get("/api/admin/summary")).data.proMembers, 2);
 
-  // Pro kaldırılınca en eski 3 ilan açık kalır, fazlası yayından kaldırılır ve yeniden açılamaz
+  // Pro kaldırılınca en eski ilan açık kalır, fazlası yayından kaldırılır ve yeniden açılamaz
   assert.equal((await admin.post(`/api/admin/users/${me.user.id}/pro`, { days: 0 })).status, 200);
   me = (await firm.get("/api/account/me")).data;
   assert.equal(me.plan.pro, false);
-  assert.equal(me.plan.open, 3);
+  assert.equal(me.plan.open, 1);
+  const hiddenTitles = me.listings.filter((x) => x.status === "passive").map((x) => x.title);
+  assert.deepEqual(hiddenTitles.sort(), ["Doğum günü palyaço gösterisi 2", "Doğum günü palyaço gösterisi 3"]);
   const hidden = me.listings.find((x) => x.status === "passive");
-  assert.equal(hidden.title, "Doğum günü palyaço gösterisi 4");
   const reopen = await firm.post(`/api/account/listings/${hidden.id}/status`, { active: true });
   assert.equal(reopen.status, 403);
 

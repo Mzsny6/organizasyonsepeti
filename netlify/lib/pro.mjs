@@ -54,6 +54,8 @@ export async function setAwaitingProOrder(user, orderId) {
 }
 
 // Günlük: Pro süresi biten firmaların ücretsiz plan sınırını aşan ilanları yayından kaldırılır.
+// Hiç Pro olmamış firmalara dokunulmaz: sınır düşürülse bile önceden açılmış ilanları yayında kalır
+// (yeni ilan ve yeniden yayınlama sınıra tabidir).
 export async function enforceExpiredPro(content) {
   const now = nowIso();
   const counts = {};
@@ -63,7 +65,7 @@ export async function enforceExpiredPro(content) {
   let hidden = 0;
   for (const id of over) {
     const user = await getUser(id);
-    if (user && !isPro(user, now)) hidden += await enforceFreeLimit(id, content.pricing.freeListings);
+    if (user?.proUntil && !isPro(user, now)) hidden += await enforceFreeLimit(id, content.pricing.freeListings);
   }
   return hidden;
 }

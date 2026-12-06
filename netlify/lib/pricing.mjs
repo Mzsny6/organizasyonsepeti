@@ -43,7 +43,9 @@ export function planFeatures(content) {
 export function planHighlights(content) {
   return {
     free: [
-      `${content.pricing.freeListings} ilana kadar, süresiz yayın`,
+      content.pricing.freeListings === 1
+        ? "1 ilan, süresiz yayında"
+        : `${content.pricing.freeListings} ilana kadar, süresiz yayın`,
       `İlan başına ${FREE_IMAGES} fotoğraf`,
       "%0 komisyon",
       "Müşteri sizi doğrudan arar, WhatsApp'tan yazar, teklif ister",

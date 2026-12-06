@@ -1835,7 +1835,7 @@ const PAGES = {
       return [
         card(
           "Ücretsiz plan",
-          "İlan vermek herkese ücretsizdir. Ücretsiz planda bir firmanın aynı anda yayında/onayda olabilecek ilan sayısı (Pro'da sınırsız).",
+          "İlan vermek herkese ücretsizdir. Ücretsiz planda bir firmanın aynı anda yayında/onayda olabilecek ilan sayısı (Pro'da sınırsız). Sınırı düşürmek mevcut ilanları kaldırmaz; yeni ilan ve yeniden yayınlama için geçerlidir.",
           formGrid(p, [{ key: "freeListings", label: "İlan sınırı", type: "number", min: 1, max: 30 }]),
         ),
         card(

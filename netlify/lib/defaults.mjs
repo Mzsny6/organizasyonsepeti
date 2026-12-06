@@ -209,7 +209,7 @@ export const DEFAULT_CONTENT = {
   // PRD fiyatlandırması (TL). Panelden değiştirilebilir.
   pricing: {
     freeMode: false, // kampanya: açıkken Pro üyelik ve dopingler ücretsizdir (ödeme adımı atlanır)
-    freeListings: 3, // ücretsiz planda aynı anda açık (yayında ya da onay bekleyen) ilan sayısı
+    freeListings: 1, // ücretsiz planda aynı anda açık (yayında ya da onay bekleyen) ilan sayısı
     // Pro üyelik fiyatları, firmanın hizmet segmentine göre (ilanlarındaki en üst kademe)
     tiers: {
       t1: { name: "Üst segment", monthly: 999, quarterly: 2699, yearly: 9990 },

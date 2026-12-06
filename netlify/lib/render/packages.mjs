@@ -106,7 +106,7 @@ function faq(c) {
     ],
     [
       "Pro süresi bitince ilanlarıma ne olur?",
-      `İlanlarınız silinmez, ücretsiz plana dönersiniz. En eski ${n} ilanınız yayında kalır; diğerlerini dilediğiniz zaman yeniden yayına alabilirsiniz. ${FREE_IMAGES} fotoğraftan fazlasını eklediğiniz ilanlardaki fotoğraflar da silinmez.`,
+      `İlanlarınız silinmez, ücretsiz plana dönersiniz. En eski ${n === 1 ? "ilanınız" : `${n} ilanınız`} yayında kalır; diğerleri hesabınızda "Yayında değil" olarak durur ve Pro'ya yeniden geçtiğinizde tek tıkla yayına alınır. ${FREE_IMAGES} fotoğraftan fazlasını eklediğiniz ilanlardaki fotoğraflar da silinmez.`,
     ],
     ["İndirim kodumu nerede kullanırım?", "Hesabınızdaki Paketim sayfasında, Pro üyelik alırken."],
   ];

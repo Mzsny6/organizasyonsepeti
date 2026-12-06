@@ -54,7 +54,7 @@ Herkese açık sayfa: `/paketler` (menüde "Paketler").
 
 |                                       | Ücretsiz                      | Pro                    |
 | ------------------------------------- | ----------------------------- | ---------------------- |
-| İlan sayısı                           | 3 (panelden değiştirilebilir) | Sınırsız (en fazla 30) |
+| İlan sayısı                           | 1 (panelden değiştirilebilir) | Sınırsız (en fazla 30) |
 | İlan başına fotoğraf                  | 12                            | 30                     |
 | Komisyon                              | Yok                           | Yok                    |
 | Müşterinin doğrudan araması, teklif   | Var                           | Var                    |
@@ -66,6 +66,7 @@ Herkese açık sayfa: `/paketler` (menüde "Paketler").
 - İlanlar süresizdir; yalnızca yönetici onayından geçer.
 - Pro firmaya özeldir (`user.proUntil`, ilanlara da yazılır). Fiyatı, firmanın ilanlarındaki en üst hizmet kademesine göredir: Tier 1 999 / 2.699 / 9.990 ₺, Tier 2 499 / 1.349 / 4.990 ₺, Tier 3 249 / 669 / 2.490 ₺ (aylık / 3 aylık / yıllık). Fiyatlar `/admin` → Fiyatlandırma'dan değişir.
 - Pro süresi bitince firma ücretsiz plana döner: en eski ilanları sınır kadar yayında kalır, fazlası "Yayında değil" olur (silinmez).
+- Hiç Pro olmamış firmaların, sınır düşürülmeden önce açtığı ilanlar yayında kalır; yeni ilan ve yeniden yayınlama sınıra tabidir.
 - Eski modelde (ilan başına ücretli paket) kalan paket günleri, ilk çalıştırmada bir kez firmanın Pro süresine çevrilir.
 
 ## Yayına alma (Netlify)
