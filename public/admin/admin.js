@@ -2008,7 +2008,7 @@ const PAGES = {
             inputType: "url",
             help: "Uygulama yayınlanınca sitenin alt kısmında indirme bağlantısı görünür.",
           },
-          { key: "androidPackage", label: "Paket adı", help: "Örn. net.organizasyonsepeti.twa" },
+          { key: "androidPackage", label: "Paket adı", help: "Boş bırakılırsa net.organizasyonsepeti.app" },
           {
             key: "androidSha256",
             label: "SHA-256 imza parmak izi",

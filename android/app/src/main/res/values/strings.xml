@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appName">Organizasyon Sepeti</string>
+    <string name="launcherName">Org. Sepeti</string>
+    <string name="launchUrl">https://organizasyonsepeti.net/?kaynak=uygulama</string>
+    <string name="webManifestUrl">https://organizasyonsepeti.net/manifest.webmanifest</string>
+    <string name="providerAuthority">net.organizasyonsepeti.app.fileprovider</string>
+    <string name="assetStatements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://organizasyonsepeti.net\"}}]</string>
+
+    <string name="shortcutListingsShort">İlanlar</string>
+    <string name="shortcutListingsLong">Tüm ilanlar</string>
+    <string name="shortcutFavoritesShort">Favorilerim</string>
+    <string name="shortcutFavoritesLong">Favori firmalarım</string>
+    <string name="shortcutNewListingShort">İlan ver</string>
+    <string name="shortcutNewListingLong">Ücretsiz ilan ver</string>
+    <string name="shortcutRequestsShort">Talepler</string>
+    <string name="shortcutRequestsLong">Teklif taleplerim</string>
+</resources>

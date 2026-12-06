@@ -1,0 +1,17 @@
+// Organizasyon Sepeti Android uygulaması: siteyi tam ekran açan Trusted Web Activity (TWA).
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "OrganizasyonSepeti"
+include ":app"

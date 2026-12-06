@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sitenin üst menüsüyle aynı: beyaz zemin, koyu simgeler -->
+    <color name="statusBar">#FFFFFF</color>
+    <color name="navigationBar">#FFFFFF</color>
+    <color name="navigationDivider">#E5E7EB</color>
+    <color name="splashBackground">#FFFFFF</color>
+    <color name="iconBackground">#FFFFFF</color>
+    <color name="shortcutBackground">#6C5CE7</color>
+</resources>

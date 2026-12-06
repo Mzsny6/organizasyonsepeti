@@ -1,0 +1,49 @@
+plugins {
+    id "com.android.application"
+}
+
+// Her GitHub Actions derlemesi sürüm numarasını bir artırır (Google Play bunu ister).
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+// Google Play'e yüklenecek sürüm, GitHub gizli değişkenlerindeki yükleme anahtarıyla imzalanır.
+// Anahtar yoksa telefona kurulup denenebilen test sürümü (debug anahtarı) üretilir.
+def keystorePath = System.getenv("ANDROID_KEYSTORE_FILE")
+
+android {
+    namespace "net.organizasyonsepeti.app"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "net.organizasyonsepeti.app"
+        minSdk 21
+        targetSdk 36
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+    }
+
+    signingConfigs {
+        upload {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "upload"
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystorePath ? signingConfigs.upload : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
+}

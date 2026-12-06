@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uygulama simgesine basılı tutunca çıkan kısayollar (web manifest kısayollarıyla aynı) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_listings"
+        android:shortcutId="listings"
+        android:shortcutLongLabel="@string/shortcutListingsLong"
+        android:shortcutShortLabel="@string/shortcutListingsShort">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:data="https://organizasyonsepeti.net/ilanlar"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="net.organizasyonsepeti.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_favorites"
+        android:shortcutId="favorites"
+        android:shortcutLongLabel="@string/shortcutFavoritesLong"
+        android:shortcutShortLabel="@string/shortcutFavoritesShort">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:data="https://organizasyonsepeti.net/favoriler"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="net.organizasyonsepeti.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_new_listing"
+        android:shortcutId="new_listing"
+        android:shortcutLongLabel="@string/shortcutNewListingLong"
+        android:shortcutShortLabel="@string/shortcutNewListingShort">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:data="https://organizasyonsepeti.net/hesap/#yeni-ilan"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="net.organizasyonsepeti.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_requests"
+        android:shortcutId="requests"
+        android:shortcutLongLabel="@string/shortcutRequestsLong"
+        android:shortcutShortLabel="@string/shortcutRequestsShort">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:data="https://organizasyonsepeti.net/hesap/#talepler"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="net.organizasyonsepeti.app" />
+    </shortcut>
+</shortcuts>

@@ -82,13 +82,17 @@ test("uygulama: manifest, çevrimdışı dosyası ve Android doğrulama dosyası
 
   const content = (await admin.get("/api/content")).data;
   const fingerprint = Array.from({ length: 32 }, () => "AB").join(":");
-  content.settings.androidPackage = "net.organizasyonsepeti.twa";
   content.settings.androidSha256 = fingerprint.toLowerCase();
+  assert.equal((await admin.put("/api/content", content)).status, 200);
+  let [link] = (await admin.get("/.well-known/assetlinks.json")).data;
+  assert.equal(link.target.package_name, "net.organizasyonsepeti.app", "paket adı boşsa android/ uygulamasınınki");
+  assert.deepEqual(link.target.sha256_cert_fingerprints, [fingerprint]);
+
+  content.settings.androidPackage = "net.organizasyonsepeti.twa";
   content.settings.playStoreUrl = "https://play.google.com/store/apps/details?id=net.organizasyonsepeti.twa";
   assert.equal((await admin.put("/api/content", content)).status, 200);
-  const [link] = (await admin.get("/.well-known/assetlinks.json")).data;
+  [link] = (await admin.get("/.well-known/assetlinks.json")).data;
   assert.equal(link.target.package_name, "net.organizasyonsepeti.twa");
-  assert.deepEqual(link.target.sha256_cert_fingerprints, [fingerprint]);
   assert.match((await admin.get("/")).data, /Android uygulaması/);
 });
 

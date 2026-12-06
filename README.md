@@ -90,16 +90,30 @@ Değişkenleri ekledikten sonra **Deploys → Trigger deploy**.
 
 ## Android uygulaması (Google Play)
 
-Uygulama, sitenin kendisini tam ekran açan bir **Trusted Web Activity (TWA)** paketidir: ayrı bir kod tabanı yoktur, sitede yapılan her değişiklik uygulamada da anında görünür. Site bunun için hazırdır (uygulama simgeleri, kısayollar, çevrimdışı ekranı, doğrulama dosyası).
+Uygulama, sitenin kendisini tam ekran açan bir **Trusted Web Activity (TWA)** paketidir (`android/` klasörü, paket adı `net.organizasyonsepeti.app`): ayrı bir kod tabanı yoktur, sitede yapılan her değişiklik uygulamada da anında görünür. Ana ekran kısayolları (İlanlar, Favorilerim, İlan ver, Teklif taleplerim), açılış ekranı ve uyarlanabilir simge hazırdır.
 
-1. Site `https://organizasyonsepeti.net` adresinde yayında olmalı.
-2. [pwabuilder.com](https://www.pwabuilder.com) → site adresini yazın → **Package for stores → Android**.
-   - **Package ID:** `net.organizasyonsepeti.twa` · **App name:** Organizasyon Sepeti · **Launcher name:** Org. Sepeti
-   - **Signing key:** _Create new_ → **Download**. İndirilen klasördeki imza anahtarını (`.keystore`) ve şifrelerini güvenli bir yerde saklayın; uygulama güncellemeleri için gerekir.
-3. [Google Play Console](https://play.google.com/console) hesabı açın (tek seferlik 25 $) → **Uygulama oluştur** → paketteki `.aab` dosyasını önce **Dahili test**, sonra **Üretim** sürümüne yükleyin. Gizlilik politikası adresi: `https://organizasyonsepeti.net/kvkk`.
-4. Play Console → **Uygulama bütünlüğü → Uygulama imzalama** bölümündeki **SHA-256 sertifika parmak izini** kopyalayın.
-5. `/admin` → **Marka & SEO → Android uygulaması**: paket adını ve parmak izini yapıştırın, kaydedin. `https://organizasyonsepeti.net/.well-known/assetlinks.json` adresinde görünür; bu sayede uygulamada adres çubuğu çıkmaz.
+Uygulamayı GitHub derler (**Actions → Android uygulaması**); `android/` klasöründe bir değişiklik olduğunda ya da iş elle çalıştırıldığında:
+
+- **Test sürümü** – yükleme anahtarı tanımlı değilse. **Releases → android-test** altındaki `organizasyon-sepeti.apk` dosyası Android telefona indirilip kurulabilir. Sürüm notundaki SHA-256 parmak izini `/admin` → **Marka & SEO → Android uygulaması** alanına eklerseniz uygulama adres çubuğu olmadan açılır.
+- **Google Play sürümü** – aşağıdaki gizli değişkenler tanımlıysa. **Releases → android-play** altında Play Console'a yüklenecek `organizasyon-sepeti.aab` dosyası oluşur.
+
+Google Play'e çıkmak için:
+
+1. Bir kez yükleme anahtarı oluşturun (kendi bilgisayarınızda, Java kuruluysa):
+   `keytool -genkeypair -v -keystore upload.keystore -alias upload -keyalg RSA -keysize 2048 -validity 10000`
+   Dosyayı ve şifresini güvenli bir yerde saklayın; **depoya eklemeyin**.
+2. GitHub → **Settings → Secrets and variables → Actions → New repository secret**:
+   - `ANDROID_KEYSTORE_BASE64`: `base64 -w0 upload.keystore` çıktısı
+   - `ANDROID_KEYSTORE_PASSWORD`: anahtar deposunun şifresi
+   - `ANDROID_KEY_PASSWORD` (anahtar şifresi farklıysa) ve `ANDROID_KEY_ALIAS` (`upload` değilse)
+3. **Actions → Android uygulaması → Run workflow** ile derleyin; `android-play` sürümündeki `.aab` dosyasını indirin.
+4. [Google Play Console](https://play.google.com/console) hesabı açın (tek seferlik 25 $) → **Uygulama oluştur** → `.aab` dosyasını önce **Kapalı test**, sonra **Üretim** sürümüne yükleyin. Yeni kişisel hesaplarda üretime çıkmadan önce en az 12 test kullanıcısıyla 14 gün kapalı test istenir. Gizlilik politikası adresi: `https://organizasyonsepeti.net/kvkk`.
+5. Play Console → **Uygulama bütünlüğü → Uygulama imzalama** bölümündeki **SHA-256 sertifika parmak izini** `/admin` → **Marka & SEO → Android uygulaması** alanına yeni bir satır olarak ekleyin (paket adı boş kalabilir). `https://organizasyonsepeti.net/.well-known/assetlinks.json` adresinde görünür; bu sayede Play'den indirilen uygulamada adres çubuğu çıkmaz.
 6. Uygulama yayınlanınca Google Play bağlantısını aynı yere girin; sitenin alt kısmında "Android uygulaması" bağlantısı görünür.
+
+Sonraki sürümlerde `versionCode` her derlemede kendiliğinden artar; Play Console'a yeni `.aab` dosyasını yüklemeniz yeterlidir.
+
+**iPhone:** Safari'de siteyi açıp **Paylaş → Ana Ekrana Ekle** ile uygulama gibi kullanılabilir. App Store için Apple Developer hesabı (yıllık 99 $) ve Mac gerekir; Apple, yalnızca siteyi gösteren uygulamaları reddedebilir.
 
 > Bildirim (push) gibi sitenin sağlayamadığı yerel özellikler gerekirse ileride aynı API (`/api/v1`) ile Flutter veya React Native uygulamasına geçilebilir.
 
