@@ -5,7 +5,8 @@ plugins {
 // Her GitHub Actions derlemesi sürüm numarasını bir artırır (Google Play bunu ister).
 def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 // Google Play'e yüklenecek sürüm, GitHub gizli değişkenlerindeki yükleme anahtarıyla imzalanır.
-// Anahtar yoksa telefona kurulup denenebilen test sürümü (debug anahtarı) üretilir.
+// GitHub Actions test sürümlerini de kendi önbellekteki test anahtarıyla imzalar; anahtar hiç
+// verilmezse (bilgisayarda derleme) debug anahtarı kullanılır.
 def keystorePath = System.getenv("ANDROID_KEYSTORE_FILE")
 
 android {

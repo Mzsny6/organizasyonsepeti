@@ -10,6 +10,9 @@ on:
     branches: [main]
     paths: ["android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
+  # Haftalık: test imza anahtarı önbellekte dursun (GitHub 7 gün kullanılmayan önbelleği siler).
+  schedule:
+    - cron: "17 4 * * 1"
 
 permissions:
   contents: write
@@ -19,7 +22,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  keep-test-key:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/test-signing
+          key: android-test-key-v1
+
   build:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,13 +46,14 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
-      # Test sürümleri hep aynı anahtarla imzalansın; yeni sürüm eskisinin üstüne kurulabilsin.
+      # Test sürümleri hep aynı anahtarla imzalansın: parmak izi değişmesin, yeni sürüm eskisinin
+      # üstüne kurulabilsin. Anahtar ilk derlemede oluşturulur ve GitHub önbelleğinde saklanır.
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
+          path: ~/test-signing
+          key: android-test-key-v1
 
-      - name: Yükleme anahtarı
+      - name: İmza anahtarı
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -48,15 +62,22 @@ jobs:
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
             echo "CHANNEL=play" >> "$GITHUB_ENV"
           else
+            mkdir -p ~/test-signing
+            if [ ! -f ~/test-signing/test.keystore ]; then
+              keytool -genkeypair -keystore ~/test-signing/test.keystore -storepass android -keypass android \
+                -alias upload -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Organizasyon Sepeti Test"
+            fi
+            echo "ANDROID_KEYSTORE_FILE=$HOME/test-signing/test.keystore" >> "$GITHUB_ENV"
             echo "CHANNEL=test" >> "$GITHUB_ENV"
           fi
 
       - name: Derle
         working-directory: android
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Test anahtarının şifresi gizli değildir; yalnızca telefonda denemek içindir.
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.CHANNEL == 'play' && secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+          ANDROID_KEY_ALIAS: ${{ env.CHANNEL == 'play' && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ env.CHANNEL == 'play' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: gradle --no-daemon --stacktrace assembleRelease bundleRelease
 
       - name: Dosyalar ve sürüm notu
