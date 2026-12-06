@@ -98,6 +98,7 @@ export const DEFAULT_CONTENT = {
     seoDescription:
       "Türkiye genelinde doğum günü, nişan, kına, düğün, baby shower ve açılış organizasyon firmalarını bulun. İlanları karşılaştırın, firmalara doğrudan ulaşın. Firmalar için ilan vermek ücretsiz.",
     ogImage: "",
+    googleVerification: "",
   },
 
   hero: {

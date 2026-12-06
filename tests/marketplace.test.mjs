@@ -52,6 +52,11 @@ test("ana sayfa ve ilan listesi açılır", async () => {
   assert.match(home.data, /Organizasyon Sepeti/);
   assert.equal((await admin.get("/ilanlar")).status, 200);
   assert.equal((await admin.get("/olmayan-sayfa")).status, 404);
+  // Google'da logo: favicon ve kuruluş logosu
+  assert.match(home.data, /<link rel="icon" href="\/favicon.ico" sizes="48x48">/);
+  assert.match(home.data, /"@type":"Organization"[^<]*"logo":"https:\/\/[^"]+\/assets\/img\/icon-512.png"/);
+  const ico = await fetch(`${server.base}/favicon.ico`);
+  assert.equal(ico.status, 200);
 });
 
 test("yönetici girişi ve promosyon kodu", async () => {

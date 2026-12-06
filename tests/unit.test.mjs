@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { normalizeContent } from "../netlify/lib/content.mjs";
 import { firmPath, isLive, parseFirmParam, parseListingParam, searchIndex } from "../netlify/lib/listings.mjs";
 import { applyDiscount, packagePrice } from "../netlify/lib/pricing.mjs";
+import { googleVerification } from "../netlify/lib/render/layout.mjs";
 import { cityFromSlug, citySlug, searchPath } from "../netlify/lib/render/urls.mjs";
 import { validateRequest } from "../netlify/lib/requests.mjs";
 import { displayName, validateReview } from "../netlify/lib/reviews.mjs";
@@ -213,4 +214,14 @@ test("ajanda: çakışma kuralları ve telefon takvimi dosyası", async () => {
     ics.split("\r\n").every((line) => Buffer.byteLength(line) <= 75),
     "satırlar 75 baytı geçmez",
   );
+});
+
+test("Google Search Console doğrulama kodu", () => {
+  assert.equal(googleVerification("abcDEF123_-xyz789"), "abcDEF123_-xyz789");
+  assert.equal(
+    googleVerification('<meta name="google-site-verification" content="Xy9_kLmN0pQrStUvWx-12345" />'),
+    "Xy9_kLmN0pQrStUvWx-12345",
+  );
+  assert.equal(googleVerification('"><script>alert(1)</script>'), "");
+  assert.equal(googleVerification(""), "");
 });

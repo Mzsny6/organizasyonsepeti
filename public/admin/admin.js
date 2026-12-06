@@ -1989,6 +1989,12 @@ const PAGES = {
           { key: "seoDescription", label: "Açıklama", type: "textarea", rows: 3, wide: true },
           { key: "ogImage", label: "Paylaşım görseli", type: "image", wide: true, help: "Yatay 1200×630 önerilir." },
           { key: "siteUrl", label: "Site adresi", wide: true, inputType: "url" },
+          {
+            key: "googleVerification",
+            label: "Google Search Console doğrulama kodu",
+            wide: true,
+            help: 'Search Console\'da "HTML etiketi" yöntemini seçin, verilen etiketi olduğu gibi buraya yapıştırıp kaydedin.',
+          },
         ]),
       ),
       card(

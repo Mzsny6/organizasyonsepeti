@@ -155,20 +155,42 @@ export function listingCard(x, cats, { eager = false, showcase = false } = {}) {
   </article>`;
 }
 
+// Google'da site adı ve logo için WebSite + Organization
 function structuredData(c) {
   const s = c.settings;
-  const data = {
+  const home = absoluteUrl(c, "/");
+  return {
     "@context": "https://schema.org",
-    "@type": "WebSite",
-    name: s.siteName,
-    url: absoluteUrl(c, "/"),
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${absoluteUrl(c, "/ilanlar")}?q={search_term_string}`,
-      "query-input": "required name=search_term_string",
-    },
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${home}#site`,
+        name: s.siteName,
+        alternateName: new URL(home).hostname,
+        url: home,
+        publisher: { "@id": `${home}#firma` },
+        potentialAction: {
+          "@type": "SearchAction",
+          target: `${absoluteUrl(c, "/ilanlar")}?q={search_term_string}`,
+          "query-input": "required name=search_term_string",
+        },
+      },
+      {
+        "@type": "Organization",
+        "@id": `${home}#firma`,
+        name: s.siteName,
+        url: home,
+        logo: absoluteUrl(c, "/assets/img/icon-512.png"),
+      },
+    ],
   };
-  return data;
+}
+
+// Google Search Console doğrulama kodu; panele <meta> etiketinin tamamı yapıştırılsa da kod ayıklanır.
+export function googleVerification(value) {
+  const text = String(value || "").trim();
+  const code = /content=["']([^"']+)["']/.exec(text)?.[1] ?? text;
+  return /^[\w-]{10,100}$/.test(code) ? code : "";
 }
 
 // "<" kaçışı, verinin script etiketini kapatmasını engeller.
@@ -259,7 +281,8 @@ ${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" hr
 <meta property="og:image" content="${esc(image)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#6c5ce7">
-<link rel="icon" href="/assets/img/favicon.png" type="image/png">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/img/favicon.png" type="image/png" sizes="96x96">${googleVerification(s.googleVerification) ? `\n<meta name="google-site-verification" content="${googleVerification(s.googleVerification)}">` : ""}
 <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
