@@ -1,10 +1,12 @@
-// İlanlar: kayıtlar, durum akışı (onay bekliyor → yayında / reddedildi / pasif), paket süresi,
-// dopingler, arama dizini ve şikâyetler.
+// İlanlar: kayıtlar, durum akışı (onay bekliyor → yayında / reddedildi / pasif), plan sınırları
+// (ücretsiz / Pro), dopingler, arama dizini ve şikâyetler. İlan vermek ücretsizdir; onaylanan ilan,
+// sahibi yayından kaldırana kadar yayında kalır.
 import { getStore } from "@netlify/blobs";
 import { randomBytes } from "node:crypto";
 import { isValidLocation } from "../../public/assets/js/locations.js";
 import { getContent, mediaStore, usedMediaKeys } from "./content.mjs";
 import { HttpError } from "./http.mjs";
+import { FREE_IMAGES, PRO_IMAGES, PRO_LISTINGS, isProUntil } from "./pricing.mjs";
 import { foldText, slugify } from "./text.mjs";
 import { deleteStats } from "./stats.mjs";
 import { formatPhone } from "./users.mjs";
@@ -19,8 +21,8 @@ export const STATUSES = {
   rejected: "Reddedildi",
   passive: "Yayında değil",
 };
-export const MAX_IMAGES = 12;
-export const MAX_OPEN_PER_USER = 30;
+export const MAX_IMAGES = PRO_IMAGES;
+export const MAX_OPEN_PER_USER = PRO_LISTINGS;
 const MEDIA_URL = /^\/media\/([a-z0-9]+-[a-f0-9]{10}\.(?:jpg|png|webp|gif|avif))$/;
 
 export const listingPath = (l) => `/ilan/${l.slug}-${l.id}`;
@@ -49,11 +51,15 @@ const addDays = (fromIso, days) =>
   new Date(Math.max(Date.now(), Date.parse(fromIso || 0) || 0) + days * DAY_MS).toISOString();
 const nowIso = () => new Date().toISOString();
 
-// Yayında, onaylı ve paket süresi dolmamış ilan.
-export const isLive = (x, now = nowIso()) => x.status === "active" && Boolean(x.expiresAt) && x.expiresAt > now;
+// Yayında (onaylı ve sahibi tarafından yayından kaldırılmamış) ilan.
+export const isLive = (x) => x.status === "active";
+// Sahibi Pro üye olan ilan (Pro süresi ilan kaydına da yazılır; arama ve rozet buna bakar).
+export const isProListing = (x, now = nowIso()) => isProUntil(x.proUntil, now);
+// Plan sınırına sayılan ilan: yayında ya da onay bekleyen.
+export const isOpen = (x) => x.status === "active" || x.status === "pending";
 export const dopingActive = (x, key, now = nowIso()) => Boolean(x.dopings?.[key] && x.dopings[key] > now);
 
-export function validateListingInput(input, content) {
+export function validateListingInput(input, content, { maxImages = MAX_IMAGES } = {}) {
   const { categories, events } = content;
   const listing = {
     title: clean(input.title, 90),
@@ -68,7 +74,7 @@ export function validateListingInput(input, content) {
     instagram: clean(input.instagram, 80)
       .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
       .replace(/[/?#].*$/, ""),
-    images: Array.isArray(input.images) ? input.images.map(String).slice(0, MAX_IMAGES) : [],
+    images: Array.isArray(input.images) ? input.images.map(String) : [],
     events: Array.isArray(input.events)
       ? [...new Set(input.events.map(String))].filter((id) => events.some((e) => e.id === id))
       : [],
@@ -77,6 +83,14 @@ export function validateListingInput(input, content) {
   const price = String(input.priceMin ?? "").replace(/[^\d]/g, "");
   if (price) listing.priceMin = Math.min(Number(price), 99_999_999);
 
+  if (listing.images.length > maxImages) {
+    throw new HttpError(
+      400,
+      maxImages < PRO_IMAGES
+        ? `Ücretsiz planda ilan başına en fazla ${maxImages} fotoğraf eklenebilir. Pro üyelikle ${PRO_IMAGES} fotoğrafa kadar ekleyebilirsiniz.`
+        : `İlan başına en fazla ${maxImages} fotoğraf eklenebilir.`,
+    );
+  }
   if (listing.title.length < 10) throw new HttpError(400, "İlan başlığı en az 10 karakter olmalı.");
   if (!categories.some((c) => c.id === listing.category)) throw new HttpError(400, "Lütfen bir kategori seçin.");
   if (!isValidLocation(listing.city, listing.district)) throw new HttpError(400, "Lütfen il ve ilçeyi listeden seçin.");
@@ -150,9 +164,7 @@ export function summarize(l) {
     userId: l.userId,
     status: l.status,
     events: l.events || [],
-    expiresAt: l.expiresAt || "",
-    credit: l.credit || 0,
-    awaitingOrder: Boolean(l.awaitingOrder),
+    proUntil: l.proUntil || "",
     dopings: l.dopings || {},
     showCalendar: Boolean(l.showCalendar),
     createdAt: l.createdAt,
@@ -199,16 +211,29 @@ async function saveListing(listing) {
   return listing;
 }
 
+// Ücretsiz planda aynı anda açık ilan sayısı sınırlıdır; Pro'da sınır yalnızca toplam ilan sayısıdır.
+export const planLimits = (user, content, now = nowIso()) =>
+  isProUntil(user.proUntil, now)
+    ? { pro: true, listings: PRO_LISTINGS, images: PRO_IMAGES }
+    : { pro: false, listings: content.pricing.freeListings, images: FREE_IMAGES };
+
+export const FREE_LIMIT_MESSAGE = (limit) =>
+  `Ücretsiz planda aynı anda en fazla ${limit} ilanınız yayında olabilir. Sınırsız ilan için Pro üyeliğe geçin ya da ilanlarınızdan birini yayından kaldırın.`;
+
 export async function createListing(user, input, content, { adminSession = false } = {}) {
-  const data = validateListingInput(input, content);
-  const adopt = await checkImages(data.images, user.id, { adminSession });
-  const open = (await readIndex()).filter((x) => x.userId === user.id && x.status !== "rejected").length;
-  if (open >= MAX_OPEN_PER_USER) {
+  const limits = planLimits(user, content);
+  const data = validateListingInput(input, content, { maxImages: limits.images });
+  const mine = (await readIndex()).filter((x) => x.userId === user.id);
+  if (mine.filter((x) => x.status !== "rejected").length >= MAX_OPEN_PER_USER) {
     throw new HttpError(
       429,
       `En fazla ${MAX_OPEN_PER_USER} ilanınız olabilir. Yeni ilan için eski ilanlarınızdan birini silin.`,
     );
   }
+  if (!limits.pro && mine.filter(isOpen).length >= limits.listings) {
+    throw new HttpError(403, FREE_LIMIT_MESSAGE(limits.listings));
+  }
+  const adopt = await checkImages(data.images, user.id, { adminSession });
   data.images = await adoptImages(data.images, adopt, user.id);
   const now = new Date().toISOString();
   return saveListing({
@@ -220,9 +245,7 @@ export async function createListing(user, input, content, { adminSession = false
     status: "pending",
     approved: false,
     rejectReason: "",
-    expiresAt: "",
-    credit: 0, // ödenmiş ama henüz başlamamış paket günleri
-    awaitingOrder: "", // ödemesi beklenen sipariş
+    proUntil: user.proUntil || "",
     dopings: {},
     createdAt: now,
     updatedAt: now,
@@ -232,7 +255,9 @@ export async function createListing(user, input, content, { adminSession = false
 
 // İçerik değişen ilan yeniden onaya düşer.
 export async function updateListing(user, listing, input, content, { adminSession = false } = {}) {
-  const data = validateListingInput(input, content);
+  // Pro süresi biten üye, ilanındaki fotoğrafları silmek zorunda kalmaz; yalnızca yenisini ekleyemez.
+  const maxImages = Math.max(planLimits(user, content).images, Math.min(listing.images.length, PRO_IMAGES));
+  const data = validateListingInput(input, content, { maxImages });
   const adopt = await checkImages(data.images, user.id, { adminSession });
   data.images = await adoptImages(data.images, adopt, user.id);
   const removed = listing.images.filter((url) => !data.images.includes(url));
@@ -249,35 +274,45 @@ export async function updateListing(user, listing, input, content, { adminSessio
   return listing;
 }
 
-export async function setOwnerActive(listing, active) {
+export async function setOwnerActive(listing, active, { user, content } = {}) {
   if (listing.status === "rejected")
     throw new HttpError(400, "Reddedilen ilanı yeniden yayınlamak için düzenleyip tekrar gönderin.");
+  if (active && !isOpen(listing) && user && content) {
+    const limits = planLimits(user, content);
+    const open = (await readIndex()).filter((x) => x.userId === user.id && x.id !== listing.id && isOpen(x));
+    if (!limits.pro && open.length >= limits.listings) throw new HttpError(403, FREE_LIMIT_MESSAGE(limits.listings));
+  }
   listing.status = active ? (listing.approved ? "active" : "pending") : "passive";
   listing.updatedAt = nowIso();
-  applyCredit(listing);
   return saveListing(listing);
 }
 
-// Ödenmiş paket günlerini, ilan yayındaysa bitiş tarihine ekler.
-function applyCredit(listing) {
-  if (listing.status !== "active" || !listing.credit) return;
-  listing.expiresAt = addDays(listing.expiresAt, listing.credit);
-  listing.credit = 0;
+// Üyenin Pro süresi değişince ilanlarına da yazılır (arama sıralaması ve rozet için).
+export async function syncListingsPro(user) {
+  for (const summary of (await readIndex()).filter((x) => x.userId === user.id)) {
+    const listing = await getListing(summary.id);
+    if (!listing || listing.proUntil === (user.proUntil || "")) continue;
+    listing.proUntil = user.proUntil || "";
+    await saveListing(listing);
+  }
 }
 
-export const isPaid = (listing) => listing.credit > 0 || Boolean(listing.expiresAt && listing.expiresAt > nowIso());
-
-// Sipariş ödendiğinde çağrılır (paket ya da yenileme).
-export async function addCredit(listing, days) {
-  listing.credit = (listing.credit || 0) + days;
-  listing.awaitingOrder = "";
-  applyCredit(listing);
-  return saveListing(listing);
-}
-
-export async function setAwaitingOrder(listing, orderId) {
-  listing.awaitingOrder = orderId;
-  return saveListing(listing);
+// Pro süresi biten üyenin ücretsiz plan sınırını aşan ilanları yayından kaldırılır (en eski yayınlananlar kalır).
+// Dönen değer: yayından kaldırılan ilan sayısı.
+export async function enforceFreeLimit(userId, limit) {
+  const open = (await readIndex())
+    .filter((x) => x.userId === userId && isOpen(x))
+    .sort((a, b) => (a.publishedAt || a.createdAt).localeCompare(b.publishedAt || b.createdAt));
+  let hidden = 0;
+  for (const summary of open.slice(limit)) {
+    const listing = await getListing(summary.id);
+    if (!listing || !isOpen(listing)) continue;
+    listing.status = "passive";
+    listing.updatedAt = nowIso();
+    await saveListing(listing);
+    hidden++;
+  }
+  return hidden;
 }
 
 export async function addDoping(listing, key, days) {
@@ -291,22 +326,13 @@ export async function clearDoping(listing, key) {
   return saveListing(listing);
 }
 
-export async function extendListing(listing, days) {
-  listing.expiresAt = addDays(listing.expiresAt, days);
-  return saveListing(listing);
-}
-
 export async function moderateListing(listing, status, reason = "") {
   if (!STATUSES[status]) throw new HttpError(400, "Geçersiz durum.");
-  if (status === "active" && !isPaid(listing)) {
-    throw new HttpError(400, "Bu ilanın paket ödemesi onaylanmadı. Önce Ödemeler bölümünden ödemeyi onaylayın.");
-  }
   listing.status = status;
   if (status === "active") {
     listing.approved = true;
     listing.rejectReason = "";
     listing.publishedAt ||= nowIso();
-    applyCredit(listing);
   }
   if (status === "rejected") {
     listing.approved = false;
@@ -365,7 +391,7 @@ export function searchIndex(index, { category, event, city, district, q, min, ma
     .filter((t) => t.length > 1);
   let items = index.filter(
     (x) =>
-      isLive(x, now) &&
+      isLive(x) &&
       (!category || x.category === category) &&
       (!event || x.events.includes(event)) &&
       (!city || x.city === city) &&
@@ -378,8 +404,10 @@ export function searchIndex(index, { category, event, city, district, q, min, ma
   const price = (x, dir) => (x.priceMin ? x.priceMin * dir : Number.MAX_SAFE_INTEGER);
   // "Kategori Üst Sıra" dopingi: kendi kategorisinde arama yapılınca en üstte
   const top = (x) => (category && dopingActive(x, "categoryTop", now) ? 1 : 0);
+  // Pro üyelerin ilanları ücretsiz ilanların üstünde
+  const pro = (x) => (isProListing(x, now) ? 1 : 0);
   const sorters = {
-    onerilen: (a, b) => top(b) - top(a) || byDate(a, b),
+    onerilen: (a, b) => top(b) - top(a) || pro(b) - pro(a) || byDate(a, b),
     yeni: byDate,
     "fiyat-artan": (a, b) => price(a, 1) - price(b, 1) || byDate(a, b),
     "fiyat-azalan": (a, b) => price(a, -1) - price(b, -1) || byDate(a, b),
@@ -395,10 +423,7 @@ export function searchIndex(index, { category, event, city, district, q, min, ma
   };
 }
 
-export const liveListings = (index) => {
-  const now = nowIso();
-  return index.filter((x) => isLive(x, now));
-};
+export const liveListings = (index) => index.filter(isLive);
 
 export function countBy(index, field) {
   const counts = {};

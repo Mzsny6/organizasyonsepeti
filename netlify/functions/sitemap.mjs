@@ -23,6 +23,7 @@ export default async () => {
   const urls = [
     { loc: `${base}/`, priority: "1.0" },
     { loc: `${base}/ilanlar`, priority: "0.9" },
+    { loc: `${base}/paketler`, priority: "0.6" },
     ...[...landings].map((path) => ({ loc: `${base}${path}`, priority: path.split("/").length > 3 ? "0.7" : "0.8" })),
     ...live.map((x) => ({ loc: `${base}${listingPath(x)}`, lastmod: x.updatedAt.slice(0, 10), priority: "0.7" })),
     ...firms.map((x) => ({ loc: `${base}${firmPath(x)}`, priority: "0.6" })),

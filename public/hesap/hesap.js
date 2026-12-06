@@ -1,4 +1,4 @@
-// Üye hesabı: giriş/kayıt, ilanlar, paket ve doping satın alma, ödemeler, randevu takvimi ve profil.
+// Üye hesabı: giriş/kayıt, ilanlar, Pro üyelik (Paketim) ve doping satın alma, ödemeler, randevu takvimi ve profil.
 import { CITY_NAMES, districtsOf } from "/assets/js/locations.js";
 import { isoDate, renderAgenda } from "/hesap/agenda.js";
 import {
@@ -21,6 +21,7 @@ const state = {
   user: null,
   listings: [],
   pricing: null,
+  plan: null, // ücretsiz / Pro plan, sınırlar ve kullanım
   categories: [],
   events: [],
   siteName: "Organizasyon Sepeti",
@@ -29,7 +30,6 @@ const state = {
   bookingDraft: null, // talepten takvime aktarılan kayıt
   blacklistPhone: "", // talepten kara liste formuna aktarılan numara
 };
-const MAX_IMAGES = 12;
 const PRICE_NOTES = ["başlayan fiyatlarla", "paket fiyatı", "kişi başı", "saatlik", "günlük"];
 const BLACKLIST_REASONS = {
   "sahte-adres": "Asılsız ya da yanlış adres verdi",
@@ -48,6 +48,9 @@ const categoryOf = (id) => state.categories.find((c) => c.id === id);
 const listingUrl = (x) => `/ilan/${x.slug}-${x.id}`;
 const nowIso = () => new Date().toISOString();
 const isOrganizer = () => state.user?.role === "organizer";
+const isPro = () => Boolean(state.plan?.pro);
+// Ücretsiz planda açık (yayında ya da onay bekleyen) ilan sınırına ulaşıldı mı?
+const atFreeLimit = () => Boolean(state.plan && !state.plan.pro && state.plan.open >= state.plan.listings);
 
 setUnauthorizedHandler(() => {
   if (!state.user) return;
@@ -61,6 +64,7 @@ async function refreshMe() {
   state.user = me.user;
   state.listings = me.listings;
   state.newRequests = me.newRequests || 0;
+  state.plan = me.plan || null;
   if (me.pricing) state.pricing = me.pricing;
 }
 
@@ -181,24 +185,55 @@ function paymentInfo(order) {
   );
 }
 
-/* ---------- Paket seçimi ---------- */
+/* ---------- Pro üyelik seçimi ---------- */
 
-// Kategorinin fiyat kademesine göre paket kartları ve indirim kodu alanı.
-function packagePicker(getCategory) {
+// Pro süre kartları, (ilanı olmayan firmalar için) segment seçimi ve indirim kodu alanı.
+function proPicker() {
+  const plan = state.plan;
   let selected = "quarterly";
+  let tier = plan.segment || 3;
   let promo = "";
-  const cards = h("div", { class: "pkg-grid", role: "radiogroup", "aria-label": "İlan paketi" });
+  const free = state.pricing.freeMode;
+  const cards = h("div", { class: "pkg-grid", role: "radiogroup", "aria-label": "Pro üyelik süresi" });
   const summary = h("p", { class: "pkg-summary" });
   const promoInput = h("input", { placeholder: "Örn. MAYA3AY", maxlength: 30, autocapitalize: "characters" });
   const promoStatus = statusLine();
-  const tierOf = () => categoryOf(getCategory())?.tier || 3;
+
+  const segments = plan.hasListings
+    ? null
+    : h(
+        "div",
+        { class: "seg-picker", role: "radiogroup", "aria-label": "Hizmet segmenti" },
+        [1, 2, 3].map((t) =>
+          h(
+            "button",
+            {
+              type: "button",
+              role: "radio",
+              class: "seg-option",
+              "data-tier": t,
+              onclick: () => {
+                tier = t;
+                render();
+                if (promo) applyPromo();
+              },
+            },
+            state.pricing.segments[t],
+          ),
+        ),
+      );
 
   const render = () => {
-    const prices = state.pricing.tiers[`t${tierOf()}`];
+    const prices = state.pricing.tiers[`t${tier}`];
+    segments?.querySelectorAll(".seg-option").forEach((b) => {
+      const on = Number(b.dataset.tier) === tier;
+      b.classList.toggle("is-active", on);
+      b.setAttribute("aria-checked", String(on));
+    });
     fill(
       cards,
       Object.entries(state.pricing.packages).map(([key, pkg]) => {
-        const price = state.pricing.freeMode ? 0 : prices[key];
+        const price = free ? 0 : prices[key];
         const months = pkg.days >= 360 ? 12 : Math.round(pkg.days / 30);
         return h(
           "button",
@@ -222,24 +257,23 @@ function packagePicker(getCategory) {
           h("span", { class: "pkg-price" }, price ? fmtPrice(price) : "Ücretsiz"),
           price && months > 1
             ? h("small", {}, `Aylık ${fmtPrice(Math.round(price / months))}`)
-            : h("small", {}, `${pkg.days} gün yayında`),
+            : h("small", {}, `${pkg.days} gün Pro`),
         );
       }),
     );
-    summary.textContent = state.pricing.freeMode
-      ? "Lansman döneminde tüm ilan paketleri ücretsiz."
-      : getCategory()
-        ? `Fiyatlar seçtiğiniz hizmet türünün kademesine (${state.pricing.tiers[`t${tierOf()}`]?.name}) göredir.`
-        : "Fiyatlar seçeceğiniz hizmet türüne göre değişir.";
+    summary.textContent = free
+      ? "Kampanya döneminde Pro üyelik ücretsiz."
+      : plan.hasListings
+        ? `Fiyatlar segmentinize göredir: ${plan.segmentName}. Segment, ilanlarınızdaki en üst hizmet türüne göre belirlenir.`
+        : "Henüz ilanınız yok; hizmet verdiğiniz segmenti seçin. İlan verdiğinizde segment hizmet türünüze göre belirlenir.";
   };
   async function applyPromo() {
     promo = promoInput.value.trim();
     if (!promo) return setStatus(promoStatus, "");
-    if (!getCategory()) return setStatus(promoStatus, "Önce hizmet türünü seçin.", "error");
     try {
       const { quote } = await api("/api/account/quote", {
         method: "POST",
-        body: { category: getCategory(), type: "package", item: selected, promo },
+        body: { type: "pro", item: selected, tier, promo },
       });
       setStatus(
         promoStatus,
@@ -255,19 +289,18 @@ function packagePicker(getCategory) {
   const el = h(
     "div",
     { class: "pkg-picker" },
+    segments,
     cards,
     summary,
-    state.pricing.freeMode
-      ? null
-      : h(
-          "div",
-          { class: "promo-row" },
-          field("İndirim kodu (varsa)", promoInput),
-          h("button", { type: "button", class: "btn btn-light", onclick: applyPromo }, ic("tag"), "Uygula"),
-        ),
+    h(
+      "div",
+      { class: "promo-row" },
+      field("İndirim kodu (varsa)", promoInput),
+      h("button", { type: "button", class: "btn btn-light", onclick: applyPromo }, ic("tag"), "Uygula"),
+    ),
     promoStatus,
   );
-  return { el, refresh: render, value: () => ({ package: selected, promo }) };
+  return { el, value: () => ({ package: selected, tier, promo }) };
 }
 
 /* ---------- Giriş / kayıt ---------- */
@@ -423,7 +456,8 @@ function renderAuth(mode) {
       { class: "auth" },
       authAside("Organizatörler için", "İşinizi büyütün, komisyon ödemeyin", [
         "Müşteriler sizi doğrudan telefon ve WhatsApp'tan arar",
-        "Hizmet türünüze göre uygun fiyatlı ilan paketleri",
+        "İlan vermek ücretsiz, hiçbir işten komisyon yok",
+        "İsterseniz Pro üyelikle aramalarda öne çıkın",
         "Vitrin ve kategori üst sıra ile öne çıkın",
         "Randevu takvimi ve çifte rezervasyon uyarısı",
         "Kötü niyetli müşterilere karşı kara liste koruması",
@@ -782,7 +816,13 @@ function shell(page) {
             "div",
             {},
             h("p", { class: "eyebrow" }, "Organizatör hesabı"),
-            h("h1", {}, u.company, u.phoneVerified ? h("span", { class: "verified" }, ic("check"), "Onaylı") : null),
+            h(
+              "h1",
+              {},
+              u.company,
+              u.phoneVerified ? h("span", { class: "verified" }, ic("check"), "Onaylı") : null,
+              isPro() ? h("span", { class: "pro-badge" }, ic("crown"), "Pro") : null,
+            ),
             h("p", {}, u.name, " · ", u.email),
           ),
         ),
@@ -794,6 +834,7 @@ function shell(page) {
           tab("talepler", "Talepler", "mail", state.newRequests),
           tab("yorumlar", "Yorumlar", "star"),
           tab("takvim", "Ajanda", "calendar"),
+          tab("paketim", "Paketim", "crown"),
           tab("odemeler", "Ödemeler", "wallet"),
           tab("profil", "Profil", "user"),
           h("button", { type: "button", class: "acc-tab", onclick: logout }, ic("logout"), h("span", {}, "Çıkış")),
@@ -816,18 +857,11 @@ async function logout() {
 /* ---------- İlanlarım ---------- */
 
 function statusOf(x) {
-  const now = nowIso();
-  const paid = x.credit > 0 || (x.expiresAt && x.expiresAt > now);
   if (x.status === "rejected") return ["Reddedildi", "bad", ""];
   if (x.status === "passive") return ["Yayında değil", "muted", ""];
-  if (x.status === "pending") {
-    if (x.awaitingOrder)
-      return ["Ödeme bekleniyor", "warn", "Havale/EFT ödemeniz onaylandığında ilanınız kontrole alınır."];
-    if (!paid) return ["Paket gerekli", "warn", "Yayına girmesi için bir ilan paketi seçin."];
+  if (x.status === "pending")
     return ["Onay bekliyor", "warn", "İlanınız kontrol ediliyor. Onaylandığında yayına girecek."];
-  }
-  if (!x.expiresAt || x.expiresAt <= now) return ["Süresi doldu", "bad", "Paketinizi yenileyerek tekrar yayına alın."];
-  return ["Yayında", "ok", `${fmtDay(x.expiresAt)} tarihine kadar yayında.`];
+  return ["Yayında", "ok", ""];
 }
 
 function dopingBadges(x) {
@@ -857,16 +891,6 @@ function renderListings(view) {
         h("a", { class: "btn btn-light btn-sm", href: listingUrl(x), target: "_blank" }, ic("eye"), "Görüntüle"),
       );
     actions.push(h("a", { class: "btn btn-light btn-sm", href: `#duzenle/${x.id}` }, ic("edit"), "Düzenle"));
-    if (label === "Paket gerekli" || label === "Süresi doldu" || live) {
-      actions.push(
-        h(
-          "button",
-          { type: "button", class: `btn btn-sm ${live ? "btn-light" : "btn-action"}`, onclick: () => renewDialog(x) },
-          ic("wallet"),
-          live ? "Süre uzat" : "Paket al",
-        ),
-      );
-    }
     if (live)
       actions.push(
         h(
@@ -957,6 +981,7 @@ function renderListings(view) {
       h("h2", { class: "acc-title" }, "İlanlarım"),
       h("a", { class: "btn btn-action", href: "#yeni-ilan" }, ic("plus"), "Yeni ilan ver"),
     ),
+    planBanner(),
     state.listings.length
       ? h("div", { class: "my-listings" }, state.listings.map(row))
       : h(
@@ -967,10 +992,43 @@ function renderListings(view) {
           h(
             "p",
             {},
-            "Hizmetlerinizi fotoğraflarıyla anlatan ilk ilanınızı oluşturun. Paketinizi seçin, kontrolden sonra yayına girsin.",
+            "Hizmetlerinizi fotoğraflarıyla anlatan ilk ilanınızı ücretsiz oluşturun; kontrolden sonra yayına girsin.",
           ),
           h("a", { class: "btn btn-action", href: "#yeni-ilan" }, ic("plus"), "İlk ilanımı oluştur"),
         ),
+  );
+}
+
+// İlanlarım üstündeki plan şeridi: ücretsiz planda kullanım, Pro'da bitiş tarihi.
+function planBanner() {
+  const plan = state.plan;
+  if (!plan) return null;
+  if (plan.pro)
+    return h(
+      "div",
+      { class: "plan-banner is-pro" },
+      ic("crown"),
+      h(
+        "p",
+        {},
+        h("strong", {}, "Pro üyesiniz"),
+        ` · ${fmtDay(plan.proUntil)} tarihine kadar. Sınırsız ilan verebilirsiniz.`,
+      ),
+      h("a", { class: "btn btn-light btn-sm", href: "#paketim" }, "Paketim"),
+    );
+  const full = plan.open >= plan.listings;
+  return h(
+    "div",
+    { class: `plan-banner${full ? " is-full" : ""}` },
+    ic(full ? "ban" : "balloon"),
+    h(
+      "p",
+      {},
+      h("strong", {}, "Ücretsiz plan"),
+      ` · ${plan.open} / ${plan.listings} ilan yayında ya da onayda.`,
+      full ? " Yeni ilan için Pro'ya geçin ya da bir ilanı yayından kaldırın." : "",
+    ),
+    h("a", { class: `btn btn-sm ${full ? "btn-action" : "btn-light"}`, href: "#paketim" }, ic("crown"), "Pro'ya geç"),
   );
 }
 
@@ -1032,36 +1090,6 @@ async function afterOrder(order, dialog, successText) {
     toast(successText, "success");
   }
   route();
-}
-
-function renewDialog(x) {
-  const picker = packagePicker(() => x.category);
-  const status = statusLine();
-  const submit = h(
-    "button",
-    {
-      type: "button",
-      class: "btn btn-action",
-      onclick: async () => {
-        submit.disabled = true;
-        try {
-          const { order } = await api(`/api/account/listings/${x.id}/renew`, { method: "POST", body: picker.value() });
-          await afterOrder(order, dialog, "Paketiniz tanımlandı.");
-        } catch (err) {
-          setStatus(status, err.message, "error");
-          submit.disabled = false;
-        }
-      },
-    },
-    "Devam et",
-  );
-  const dialog = openDialog(
-    "İlan paketi seçin",
-    h("p", { class: "dialog-lead" }, x.title),
-    picker.el,
-    status,
-    h("div", { class: "dialog-actions" }, submit),
-  );
 }
 
 function dopingDialog(x) {
@@ -1157,6 +1185,8 @@ async function renderEditor(view, id) {
   }
   const images = [...listing.images];
   const events = new Set(listing.events || []);
+  // Pro'dan ücretsiz plana dönen firmanın fazla fotoğrafları silinmez; mevcut sayı korunur.
+  const maxImages = Math.max(state.plan?.images || 12, Math.min(listing.images.length, 30));
 
   const option = (value, label, selected) => h("option", { value, selected }, label);
   const title = h("input", {
@@ -1311,19 +1341,19 @@ async function renderEditor(view, id) {
           ),
         ),
       ),
-      images.length < MAX_IMAGES
+      images.length < maxImages
         ? h(
             "button",
             { type: "button", class: "photo-add", onclick: addPhotos },
             ic("plus"),
             h("span", {}, images.length ? "Fotoğraf ekle" : "Fotoğraf yükle"),
-            h("small", {}, `${images.length} / ${MAX_IMAGES}`),
+            h("small", {}, `${images.length} / ${maxImages}`),
           )
         : null,
     );
   };
   async function addPhotos() {
-    const files = (await pickFiles({ multiple: true })).slice(0, MAX_IMAGES - images.length);
+    const files = (await pickFiles({ multiple: true })).slice(0, maxImages - images.length);
     for (const [n, file] of files.entries()) {
       photoStatus.textContent = `Yükleniyor ${n + 1} / ${files.length}…`;
       try {
@@ -1337,14 +1367,11 @@ async function renderEditor(view, id) {
   }
   renderPhotos();
 
-  const picker = id ? null : packagePicker(() => category.value);
-  category.addEventListener("change", () => picker?.refresh());
-
   const status = statusLine();
   const submit = h(
     "button",
     { class: "btn btn-action", type: "submit" },
-    id ? "Kaydet ve onaya gönder" : "Devam et ve gönder",
+    id ? "Kaydet ve onaya gönder" : "İlanı gönder",
   );
   const form = h(
     "form",
@@ -1384,7 +1411,6 @@ async function renderEditor(view, id) {
           instagram: instagram.value,
           showCalendar: showCalendar.checked,
           images,
-          ...(picker ? picker.value() : {}),
         };
         try {
           if (id) {
@@ -1393,23 +1419,10 @@ async function renderEditor(view, id) {
             toast("Değişiklikler kaydedildi, ilan tekrar onaya gönderildi.", "success");
             return go("ilanlarim");
           }
-          const { order } = await api("/api/account/listings", { method: "POST", body });
+          await api("/api/account/listings", { method: "POST", body });
           await refreshMe();
           go("ilanlarim");
-          if (order.status === "awaiting") {
-            const dialog = openDialog(
-              "İlanınız alındı",
-              h("p", { class: "dialog-lead" }, "Ödemeniz onaylandıktan sonra ilanınız kontrol edilip yayına alınacak."),
-              paymentInfo(order),
-              h(
-                "div",
-                { class: "dialog-actions" },
-                h("button", { type: "button", class: "btn btn-primary", onclick: () => dialog.close() }, "Tamam"),
-              ),
-            );
-          } else {
-            toast("İlanınız alındı! Kontrol edildikten sonra yayına girecek.", "success");
-          }
+          toast("İlanınız alındı! Kontrol edildikten sonra yayına girecek.", "success");
         } catch (err) {
           setStatus(status, err.message, "error");
           submit.disabled = false;
@@ -1433,7 +1446,7 @@ async function renderEditor(view, id) {
           counter: true,
           help: "Hizmetinizi ve bölgenizi anlatan kısa bir başlık yazın.",
         }),
-        field("Hizmet türü", category, { help: "İlan paketi fiyatı hizmet türüne göre belirlenir." }),
+        field("Hizmet türü", category, { help: "Müşteriler ilanınızı bu hizmet türünde arar." }),
         h("div"),
         field("İl", city),
         field("İlçe", district, { help: "Tüm ilde hizmet veriyorsanız boş bırakın." }),
@@ -1457,7 +1470,7 @@ async function renderEditor(view, id) {
       h(
         "p",
         { class: "panel-lead" },
-        "En fazla 12 fotoğraf. İlk fotoğraf ilanın kapağı olur; okları kullanarak sıralayabilirsiniz. Yalnızca size ait fotoğrafları kullanın.",
+        `En fazla ${maxImages} fotoğraf${isPro() ? "" : " (Pro'da 30)"}. İlk fotoğraf ilanın kapağı olur; okları kullanarak sıralayabilirsiniz. Yalnızca size ait fotoğrafları kullanın.`,
       ),
       gallery,
     ),
@@ -1486,19 +1499,6 @@ async function renderEditor(view, id) {
         ),
       ),
     ),
-    picker
-      ? h(
-          "section",
-          { class: "panel" },
-          h("h2", {}, "İlan paketi"),
-          h(
-            "p",
-            { class: "panel-lead" },
-            "İlanınız seçtiğiniz süre boyunca yayında kalır. Süre, ilan onaylandığı gün başlar.",
-          ),
-          picker.el,
-        )
-      : null,
     h(
       "div",
       { class: "editor-foot" },
@@ -1514,6 +1514,31 @@ async function renderEditor(view, id) {
       h("div", { class: "editor-actions" }, h("a", { class: "btn btn-ghost", href: "#ilanlarim" }, "Vazgeç"), submit),
     ),
   );
+  // Ücretsiz plan sınırı dolduysa yeni ilan formu yerine Pro önerisi gösterilir.
+  if (!id && atFreeLimit()) {
+    fill(
+      view,
+      h("h2", { class: "acc-title" }, "Yeni ilan"),
+      h(
+        "div",
+        { class: "empty-state is-compact" },
+        h("span", { class: "empty-icon" }, ic("crown")),
+        h("h2", {}, `Ücretsiz plandaki ${state.plan.listings} ilan hakkınızı kullandınız`),
+        h(
+          "p",
+          {},
+          "Sınırsız ilan, aramalarda üst sıra ve Pro rozeti için Pro üyeliğe geçin ya da ilanlarınızdan birini yayından kaldırıp yerine yenisini verin.",
+        ),
+        h(
+          "div",
+          { class: "panel-actions is-center" },
+          h("a", { class: "btn btn-action", href: "#paketim" }, ic("crown"), "Pro'ya geç"),
+          h("a", { class: "btn btn-light", href: "#ilanlarim" }, "İlanlarım"),
+        ),
+      ),
+    );
+    return;
+  }
   fill(view, h("h2", { class: "acc-title" }, id ? "İlanı düzenle" : "Yeni ilan"), form);
   if (!id) title.focus();
 }
@@ -1534,7 +1559,7 @@ async function renderOrders(view) {
           "div",
           { class: "pay-list" },
           awaiting.map((o) =>
-            h("section", { class: "panel" }, h("h3", {}, o.label, " · ", o.listingTitle), paymentInfo(o)),
+            h("section", { class: "panel" }, h("h3", {}, o.label, " · ", o.listingTitle || "Firma"), paymentInfo(o)),
           ),
         )
       : null,
@@ -1551,7 +1576,7 @@ async function renderOrders(view) {
               h(
                 "tr",
                 {},
-                ["Sipariş", "Tarih", "Ürün", "İlan", "Tutar", "Durum"].map((t) => h("th", {}, t)),
+                ["Sipariş", "Tarih", "Ürün", "Kapsam", "Tutar", "Durum"].map((t) => h("th", {}, t)),
               ),
             ),
             h(
@@ -1564,7 +1589,7 @@ async function renderOrders(view) {
                   h("td", {}, o.no),
                   h("td", {}, fmtDay(o.createdAt)),
                   h("td", {}, o.label, o.promo ? h("small", { class: "muted" }, ` (${o.promo})`) : null),
-                  h("td", {}, o.listingTitle),
+                  h("td", {}, o.listingTitle || "Tüm firma"),
                   h("td", {}, o.amount ? fmtPrice(o.amount) : "Ücretsiz"),
                   h("td", {}, h("span", { class: `status status-${STATUS[o.status][1]}` }, STATUS[o.status][0])),
                 ),
@@ -1577,9 +1602,159 @@ async function renderOrders(view) {
           { class: "empty-state is-compact" },
           h("span", { class: "empty-icon" }, ic("wallet")),
           h("h2", {}, "Henüz siparişiniz yok"),
-          h("p", {}, "İlan paketleri ve dopingler burada listelenir."),
+          h("p", {}, "Pro üyelik ve doping siparişleriniz burada listelenir."),
         ),
   );
+}
+
+/* ---------- Paketim (Pro üyelik) ---------- */
+
+async function renderPlan(view) {
+  document.title = `Paketim | ${state.siteName}`;
+  fill(view, h("h2", { class: "acc-title" }, "Paketim"), h("p", { class: "loading" }, "Yükleniyor…"));
+  await refreshMe();
+  const plan = state.plan;
+  let awaiting = null;
+  if (plan.awaitingOrder) {
+    const { orders } = await api("/api/account/orders");
+    awaiting = orders.find((o) => o.id === plan.awaitingOrder && o.status === "awaiting") || null;
+  }
+  const daysLeft = plan.pro ? Math.max(1, Math.ceil((Date.parse(plan.proUntil) - Date.now()) / 864e5)) : 0;
+  const usage = Math.min(100, Math.round((plan.open / plan.listings) * 100));
+
+  const current = h(
+    "section",
+    { class: `panel plan-now${plan.pro ? " is-pro" : ""}` },
+    h(
+      "div",
+      { class: "plan-now-head" },
+      h("span", { class: "plan-now-icon" }, ic(plan.pro ? "crown" : "balloon")),
+      h(
+        "div",
+        {},
+        h("p", { class: "plan-now-label" }, "Mevcut planınız"),
+        h("h3", {}, plan.pro ? "Pro üyelik" : "Ücretsiz plan"),
+        h(
+          "p",
+          { class: "muted" },
+          plan.pro
+            ? `${fmtDay(plan.proUntil)} tarihine kadar · ${daysLeft} gün kaldı`
+            : "Süresiz ve komisyonsuz. İstediğiniz zaman Pro'ya geçebilirsiniz.",
+        ),
+      ),
+    ),
+    h(
+      "dl",
+      { class: "plan-usage" },
+      h(
+        "div",
+        {},
+        h("dt", {}, "Yayında / onayda ilan"),
+        h("dd", {}, plan.pro ? `${plan.open} · sınırsız` : `${plan.open} / ${plan.listings}`),
+        plan.pro
+          ? null
+          : h(
+              "span",
+              { class: `plan-meter${usage >= 100 ? " is-full" : ""}` },
+              h("span", { style: `width:${usage}%` }),
+            ),
+      ),
+      h("div", {}, h("dt", {}, "İlan başına fotoğraf"), h("dd", {}, String(plan.images))),
+      h(
+        "div",
+        {},
+        h("dt", {}, "Pro segmentiniz"),
+        h("dd", {}, plan.hasListings ? plan.segmentName : "İlk ilanınızla belirlenir"),
+      ),
+    ),
+  );
+
+  const perks = h(
+    "section",
+    { class: "panel" },
+    h("h3", {}, plan.pro ? "Pro ile kazandıklarınız" : "Pro'ya geçince"),
+    h(
+      "ul",
+      { class: "plan-perks" },
+      (state.pricing.highlights?.pro || []).map((t) => h("li", {}, ic("check"), h("span", {}, t))),
+    ),
+    h(
+      "a",
+      { class: "text-link", href: "/paketler", target: "_blank" },
+      "Planları karşılaştırın ve tüm fiyatları görün",
+      ic("arrow"),
+    ),
+  );
+
+  let buy;
+  if (awaiting) {
+    buy = h(
+      "section",
+      { class: "panel" },
+      h("h3", {}, awaiting.label),
+      paymentInfo(awaiting),
+      h(
+        "p",
+        { class: "muted small" },
+        "Ödemeniz onaylandığında Pro üyeliğiniz otomatik başlar. Siparişi değiştirmek isterseniz bizimle iletişime geçin.",
+      ),
+    );
+  } else {
+    const picker = proPicker();
+    const status = statusLine();
+    const submit = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-action",
+        onclick: async () => {
+          submit.disabled = true;
+          setStatus(status, "Gönderiliyor…");
+          try {
+            const { order } = await api("/api/account/pro", { method: "POST", body: picker.value() });
+            await refreshMe();
+            if (order.status === "awaiting") {
+              const dialog = openDialog(
+                "Siparişiniz alındı",
+                h("p", { class: "dialog-lead" }, "Ödemeniz onaylandığında Pro üyeliğiniz başlayacak."),
+                paymentInfo(order),
+                h(
+                  "div",
+                  { class: "dialog-actions" },
+                  h("button", { type: "button", class: "btn btn-primary", onclick: () => dialog.close() }, "Tamam"),
+                ),
+              );
+            } else {
+              toast("Pro üyeliğiniz başladı! İlanlarınız artık öne çıkıyor.", "success");
+            }
+            route();
+          } catch (err) {
+            setStatus(status, err.message, "error");
+            submit.disabled = false;
+          }
+        },
+      },
+      ic("crown"),
+      plan.pro ? "Pro süremi uzat" : "Pro'ya geç",
+    );
+    buy = h(
+      "section",
+      { class: "panel" },
+      h("h3", {}, plan.pro ? "Pro sürenizi uzatın" : "Pro üyeliğe geçin"),
+      h(
+        "p",
+        { class: "panel-lead" },
+        plan.pro
+          ? "Yeni süre mevcut Pro sürenizin sonuna eklenir."
+          : "Ödeme havale/EFT ile yapılır; onaylandığı anda Pro üyeliğiniz başlar. Otomatik yenileme yoktur.",
+      ),
+      picker.el,
+      status,
+      h("div", { class: "panel-actions" }, submit),
+    );
+  }
+
+  fill(view, h("h2", { class: "acc-title" }, "Paketim"), h("div", { class: "plan-page" }, current, buy, perks));
 }
 
 /* ---------- Teklif talepleri ---------- */
@@ -2079,7 +2254,7 @@ function route() {
   const [page, param] = location.hash.slice(1).split("/");
   window.scrollTo(0, 0);
   if (!state.user) {
-    if (page === "yeni-ilan") state.returnTo = "yeni-ilan";
+    if (page === "yeni-ilan" || page === "paketim") state.returnTo = page;
     if (page === "sifre") return renderReset();
     if (page === "musteri") return renderClientLogin();
     return renderAuth(page === "kayit" ? "register" : "login");
@@ -2092,6 +2267,7 @@ function route() {
   if (page === "yeni-ilan") return renderEditor(view);
   if (page === "duzenle") return renderEditor(view, param);
   if (page === "odemeler") return renderOrders(view).catch(failed);
+  if (page === "paketim") return renderPlan(view).catch(failed);
   if (page === "takvim")
     return renderAgenda(view, { state, field, statusLine, setStatus, openDialog, BLACKLIST_REASONS }).catch(failed);
   if (page === "talepler") return renderRequests(view).catch(failed);

@@ -1,4 +1,4 @@
-// Uçtan uca API testi: organizatör kaydı → promosyonlu paket → onay → arama → SMS doğrulama →
+// Uçtan uca API testi: organizatör kaydı → ücretsiz ilan → promosyonla Pro → onay → arama → SMS doğrulama →
 // iletişim → teklif talebi → şifre sıfırlama → kara liste. Çalıştırma: npm test
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
@@ -33,8 +33,6 @@ const listingInput = {
   whatsapp: true,
   events: ["dugun", "kina"],
   images: [],
-  package: "quarterly",
-  promo: "MAYA3AY",
 };
 
 async function verifyPhone(c, mobile) {
@@ -96,7 +94,7 @@ test("uygulama: manifest, çevrimdışı dosyası ve Android doğrulama dosyası
   assert.match((await admin.get("/")).data, /Android uygulaması/);
 });
 
-test("organizatör kaydı, promosyonlu ilan ve onay", async () => {
+test("organizatör kaydı, ücretsiz ilan, promosyonla Pro üyelik ve onay", async () => {
   const bad = await organizer.post("/api/account/register", {
     name: "Ayşe Yılmaz",
     company: "Anı Fotoğraf",
@@ -119,12 +117,39 @@ test("organizatör kaydı, promosyonlu ilan ve onay", async () => {
   });
   assert.equal(reg.status, 201, JSON.stringify(reg.data));
 
+  // İlan vermek ücretsiz: sipariş oluşmaz, ilan onaya düşer
   const created = await organizer.post("/api/account/listings", listingInput);
   assert.equal(created.status, 201, JSON.stringify(created.data));
-  assert.equal(created.data.order.amount, 0, "MAYA3AY ile 3 aylık paket ücretsiz olmalı");
-  assert.equal(created.data.order.status, "paid");
+  assert.equal(created.data.order, undefined);
   listing = created.data.listing;
   assert.equal(listing.status, "pending");
+
+  let me = (await organizer.get("/api/account/me")).data;
+  assert.equal(me.plan.pro, false);
+  assert.equal(me.plan.open, 1);
+  assert.equal(me.plan.listings, 3, "ücretsiz planda 3 ilan");
+  assert.equal(me.plan.segment, 2, "fotoğrafçı orta segmentte");
+
+  // Promosyon kodu yalnızca Pro üyelikte geçerli; MAYA3AY ile 3 ay Pro ücretsiz
+  const quote = await organizer.post("/api/account/quote", { type: "pro", item: "quarterly", promo: "maya3ay" });
+  assert.equal(quote.status, 200, JSON.stringify(quote.data));
+  assert.equal(quote.data.quote.price, 1349);
+  assert.equal(quote.data.quote.amount, 0);
+  const pro = await organizer.post("/api/account/pro", { package: "quarterly", promo: "MAYA3AY" });
+  assert.equal(pro.status, 201, JSON.stringify(pro.data));
+  assert.equal(pro.data.order.amount, 0, "MAYA3AY ile 3 aylık Pro ücretsiz olmalı");
+  assert.equal(pro.data.order.status, "paid");
+  assert.equal(pro.data.order.type, "pro");
+  me = (await organizer.get("/api/account/me")).data;
+  assert.equal(me.plan.pro, true);
+  assert.equal(me.plan.images, 30);
+  const days = (Date.parse(me.plan.proUntil) - Date.now()) / 864e5;
+  assert.ok(days > 89 && days <= 90, `3 ay Pro: ${days}`);
+  assert.equal(
+    (await organizer.post("/api/account/pro", { package: "quarterly", promo: "MAYA3AY" })).status,
+    400,
+    "aynı kod ikinci kez kullanılamaz",
+  );
 
   // Onaylanmadan yayında görünmez
   assert.equal((await client.get(`/api/v1/listings/${listing.id}`)).status, 404);
@@ -137,6 +162,8 @@ test("organizatör kaydı, promosyonlu ilan ve onay", async () => {
   assert.equal(search.data.total, 1);
   assert.equal(search.data.items[0].id, listing.id);
   assert.equal(search.data.items[0].phone, undefined, "arama sonucunda telefon yer almamalı");
+  assert.equal(search.data.items[0].pro, true, "Pro firmanın ilanı işaretli");
+  assert.equal(search.data.items[0].proUntil, undefined);
 
   const page = await client.get(`/ilan/${listing.slug}-${listing.id}`);
   assert.equal(page.status, 200);
@@ -425,7 +452,7 @@ test("kara liste: iki farklı organizatörden ihbar alan numara engellenir", asy
   const reg = await second.post("/api/account/register", {
     name: "Can Demir",
     company: "Demir Ses Işık",
-    email: "can@example.com",
+    email: "renkli.balon@example.com",
     phone: "0544 000 11 22",
     tcVkn: "9876543210",
     password: "sifre12345",
@@ -513,7 +540,7 @@ test("ilan fotoğrafı: yönetim paneli oturumu açıkken de organizatöre ait y
     return { status: res.status, data: await res.json() };
   };
   const newListing = (c, images) =>
-    c.post("/api/account/listings", { ...listingInput, title: "Fotoğraflı ikinci ilan başlığı", promo: "", images });
+    c.post("/api/account/listings", { ...listingInput, title: "Fotoğraflı ikinci ilan başlığı", images });
 
   const mine = await upload(both, "/api/media?for=listing");
   assert.equal(mine.status, 201, JSON.stringify(mine.data));
@@ -542,4 +569,82 @@ test("ilan fotoğrafı: yönetim paneli oturumu açıkken de organizatöre ait y
   assert.equal(rejected.status, 400);
   assert.match(rejected.data.error, /yeniden yükleyin/);
   assert.equal((await upload(new Client(server.base), "/api/media?for=listing")).status, 401);
+});
+
+test("paketler: sayfa, ücretsiz plan sınırı, yönetici Pro hediyesi ve kampanya modu", async () => {
+  const page = await client.get("/paketler");
+  assert.equal(page.status, 200);
+  assert.match(page.data, /İlan vermek ücretsiz, komisyon yok/);
+  assert.match(page.data, /9\.990 ₺/);
+  assert.ok((await client.get("/sitemap.xml")).data.includes("/paketler"));
+
+  const firm = new Client(server.base);
+  const reg = await firm.post("/api/account/register", {
+    name: "Can Demir",
+    company: "Renkli Balon",
+    email: "pro.deneme@example.com",
+    phone: "0532 444 55 66",
+    tcVkn: "1234567890",
+    password: "sifre12345",
+    acceptTerms: true,
+  });
+  assert.equal(reg.status, 201, JSON.stringify(reg.data));
+  const add = (n) =>
+    firm.post("/api/account/listings", {
+      ...listingInput,
+      category: "palyaco",
+      title: `Doğum günü palyaço gösterisi ${n}`,
+      phone: "0532 444 55 66",
+    });
+  for (const n of [1, 2, 3]) assert.equal((await add(n)).status, 201);
+  const blocked = await add(4);
+  assert.equal(blocked.status, 403, "ücretsiz planda 3 ilan sınırı");
+  assert.match(blocked.data.error, /Pro/);
+
+  let me = (await firm.get("/api/account/me")).data;
+  assert.deepEqual([me.plan.open, me.plan.listings, me.plan.segment], [3, 3, 3]);
+
+  // Yönetici Pro hediye eder → sınırsız ilan
+  const gift = await admin.post(`/api/admin/users/${me.user.id}/pro`, { days: 30 });
+  assert.equal(gift.status, 200, JSON.stringify(gift.data));
+  assert.equal((await add(4)).status, 201);
+  assert.equal((await admin.get("/api/admin/summary")).data.proMembers, 2);
+
+  // Pro kaldırılınca en eski 3 ilan açık kalır, fazlası yayından kaldırılır ve yeniden açılamaz
+  assert.equal((await admin.post(`/api/admin/users/${me.user.id}/pro`, { days: 0 })).status, 200);
+  me = (await firm.get("/api/account/me")).data;
+  assert.equal(me.plan.pro, false);
+  assert.equal(me.plan.open, 3);
+  const hidden = me.listings.find((x) => x.status === "passive");
+  assert.equal(hidden.title, "Doğum günü palyaço gösterisi 4");
+  const reopen = await firm.post(`/api/account/listings/${hidden.id}/status`, { active: true });
+  assert.equal(reopen.status, 403);
+
+  // Kampanya modu: Pro ücretsiz ama tekrar tekrar alınarak süre biriktirilemez
+  const content = (await admin.get("/api/content")).data;
+  content.pricing.freeMode = true;
+  assert.equal((await admin.put("/api/content", content)).status, 200);
+  for (let i = 0; i < 2; i++) {
+    const order = await firm.post("/api/account/pro", { package: "yearly" });
+    assert.equal(order.status, 201, JSON.stringify(order.data));
+    assert.equal(order.data.order.amount, 0);
+  }
+  me = (await firm.get("/api/account/me")).data;
+  const days = (Date.parse(me.plan.proUntil) - Date.now()) / 864e5;
+  assert.ok(days > 364 && days <= 365, `kampanya Pro'su üst üste eklenmemeli: ${days}`);
+  content.pricing.freeMode = false;
+  assert.equal((await admin.put("/api/content", content)).status, 200);
+
+  // Ücretli Pro siparişi: havale bekler, ikinci sipariş engellenir
+  await admin.post(`/api/admin/users/${me.user.id}/pro`, { days: 0 });
+  const paid = await firm.post("/api/account/pro", { package: "monthly" });
+  assert.equal(paid.status, 201);
+  assert.equal(paid.data.order.status, "awaiting");
+  assert.equal(paid.data.order.amount, 249);
+  assert.equal((await firm.post("/api/account/pro", { package: "yearly" })).status, 409);
+  const confirmed = await admin.post(`/api/admin/orders/${paid.data.order.id}/confirm`, {});
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
+  me = (await firm.get("/api/account/me")).data;
+  assert.equal(me.plan.pro, true);
+  assert.equal(me.plan.awaitingOrder, "");
 });

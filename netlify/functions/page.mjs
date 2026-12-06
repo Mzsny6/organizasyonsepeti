@@ -14,6 +14,7 @@ import {
 import { renderFavorites, renderFirm } from "../lib/render/firm.mjs";
 import { renderHome } from "../lib/render/home.mjs";
 import { renderListing } from "../lib/render/listing.mjs";
+import { renderPackages } from "../lib/render/packages.mjs";
 import { renderContact, renderLegal, renderNotFound } from "../lib/render/pages.mjs";
 import { parseSearch, renderSearch } from "../lib/render/search.mjs";
 import { cityFromSlug, isLandingPath, searchPath } from "../lib/render/urls.mjs";
@@ -135,6 +136,7 @@ export default async (req, context) => {
     if (path === "/kvkk") return html(renderLegal(content, "kvkk"));
     if (path === "/kullanim-kosullari") return html(renderLegal(content, "terms"));
     if (path === "/iletisim") return html(renderContact(content));
+    if (path === "/paketler") return html(renderPackages(content));
     return html(renderNotFound(content), { status: 404 });
   } catch (err) {
     console.error(err);
@@ -159,6 +161,7 @@ export const config = {
     "/kvkk",
     "/kullanim-kosullari",
     "/iletisim",
+    "/paketler",
   ],
   method: ["GET", "HEAD"],
 };

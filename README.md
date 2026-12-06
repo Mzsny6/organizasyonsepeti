@@ -1,6 +1,6 @@
 # Organizasyon Sepeti
 
-[organizasyonsepeti.net](https://organizasyonsepeti.net): organizatörler (düğün salonu, catering, fotoğrafçı, bando, palyaço, ses-ışık…) ile etkinlik sahiplerini buluşturan, "sahibinden" modelinde dikey pazar yeri. Komisyon yoktur; ziyaretçiler organizatörlere doğrudan telefon/WhatsApp ile ulaşır. Gelir modeli kademeli ilan paketleri ve dopinglerdir (PRD v3.0).
+[organizasyonsepeti.net](https://organizasyonsepeti.net): organizatörler (düğün salonu, catering, fotoğrafçı, bando, palyaço, ses-ışık…) ile etkinlik sahiplerini buluşturan, "sahibinden" modelinde dikey pazar yeri. Komisyon yoktur; ziyaretçiler organizatörlere doğrudan telefon/WhatsApp ile ulaşır. İlan vermek ücretsizdir; gelir isteğe bağlı **Pro üyelik** ve dopinglerdendir (bkz. "Paketler").
 
 Site **Netlify** üzerinde çalışır: sayfalar ve API'ler Netlify Functions (Node.js), veriler ve fotoğraflar Netlify Blobs'ta tutulur. Ayrı sunucu ya da veritabanı gerekmez.
 
@@ -21,7 +21,7 @@ Site **Netlify** üzerinde çalışır: sayfalar ve API'ler Netlify Functions (N
 **Organizatör (`/hesap`)**
 
 - Üyelik (T.C. kimlik/vergi no ile), fotoğraflı ilan verme ve düzenleme.
-- Hizmet kademesine göre 1/3/12 aylık ilan paketleri, **promosyon kodu** (ör. `MAYA3AY`), doping satın alma.
+- **Paketim:** ücretsiz plan kullanımı, segmente göre 1/3/12 aylık Pro üyelik, **promosyon kodu** (ör. `MAYA3AY`); ilan başına doping satın alma.
 - Ödemeler: kartla ödeme bağlanana kadar havale/EFT; sipariş numarası ve IBAN gösterilir.
 - **Ajanda (CRM):** organizatörün iş defteri.
   - Ay, hafta ve liste görünümü; arama, durum filtresi, geçmiş işler.
@@ -42,11 +42,31 @@ Site **Netlify** üzerinde çalışır: sayfalar ve API'ler Netlify Functions (N
 
 - **Ziyaret istatistikleri:** tekil ziyaretçi, sayfa görüntüleme, günlük grafik, saat dağılımı, en çok bakılan sayfalar, trafik kaynakları (Google, Instagram, WhatsApp…), şehirler, cihaz/tarayıcı, sitede aranan kelimeler ve ziyaretçilerin firmalara ulaşma sayıları (telefon, WhatsApp, teklif talebi). Çerez kullanılmaz, IP saklanmaz; yönetici kendi cihazındaki ziyaretleri saydırmayabilir. Paylaşılan bağlantılara `?utm_source=instagram` gibi bir ek konursa kaynak ayrı görünür.
 
-- İlan onay kuyruğu (ödemesi onaylanmamış ilan yayına alınamaz), reddetme, süre ekleme, doping tanımlama.
-- Havale ödemelerini onaylama, promosyon kodları (indirim %, paket, kullanım limiti, son tarih).
-- Üyeler (engelleme, geçici şifre), kara liste, şikâyetler, değerlendirme onayı, iletişim mesajları.
+- İlan onay kuyruğu, reddetme, doping tanımlama; Pro firmaların ilanları ayrı sekmede.
+- Havale ödemelerini onaylama, promosyon kodları (indirim %, Pro süresi, kullanım limiti, son tarih).
+- Üyeler (engelleme, geçici şifre, **Pro ver / Pro süresini ayarla**), kara liste, şikâyetler, değerlendirme onayı, iletişim mesajları.
 - Kategoriler ve kademeleri, etkinlik türleri, ana sayfa metinleri, SSS, fiyatlar, IBAN, güvenlik ayarları (teklif talebinde organizatöre SMS bildirimi dahil), SEO, KVKK ve kullanım koşulları.
-- "Ücretsiz mod": lansman döneminde tüm paketleri ücretsiz yapar.
+- Ücretsiz plan ilan sınırı ve "Kampanya modu" (Pro ve dopingler herkese ücretsiz; ücretsiz Pro süreleri üst üste eklenmez).
+
+## Paketler
+
+Herkese açık sayfa: `/paketler` (menüde "Paketler").
+
+|                                       | Ücretsiz                      | Pro                    |
+| ------------------------------------- | ----------------------------- | ---------------------- |
+| İlan sayısı                           | 3 (panelden değiştirilebilir) | Sınırsız (en fazla 30) |
+| İlan başına fotoğraf                  | 12                            | 30                     |
+| Komisyon                              | Yok                           | Yok                    |
+| Müşterinin doğrudan araması, teklif   | Var                           | Var                    |
+| Aramalarda ücretsiz ilanların üstünde | —                             | Var                    |
+| "Pro organizatör" rozeti              | —                             | Var                    |
+| Ana sayfa vitrininde sırayla gösterim | —                             | Var                    |
+| Yeni teklif talebinde anında SMS      | —                             | Var                    |
+
+- İlanlar süresizdir; yalnızca yönetici onayından geçer.
+- Pro firmaya özeldir (`user.proUntil`, ilanlara da yazılır). Fiyatı, firmanın ilanlarındaki en üst hizmet kademesine göredir: Tier 1 999 / 2.699 / 9.990 ₺, Tier 2 499 / 1.349 / 4.990 ₺, Tier 3 249 / 669 / 2.490 ₺ (aylık / 3 aylık / yıllık). Fiyatlar `/admin` → Fiyatlandırma'dan değişir.
+- Pro süresi bitince firma ücretsiz plana döner: en eski ilanları sınır kadar yayında kalır, fazlası "Yayında değil" olur (silinmez).
+- Eski modelde (ilan başına ücretli paket) kalan paket günleri, ilk çalıştırmada bir kez firmanın Pro süresine çevrilir.
 
 ## Yayına alma (Netlify)
 
@@ -83,8 +103,8 @@ Değişkenleri ekledikten sonra **Deploys → Trigger deploy**.
 
 ### 4. İlk ayarlar (`/admin`)
 
-- **Fiyatlandırma:** IBAN ve banka bilgileri (ya da "Ücretsiz mod").
-- **Promosyon kodları:** ör. `MAYA3AY` · %100 · 3 Aylık · 100 kullanım.
+- **Fiyatlandırma:** IBAN ve banka bilgileri; kampanya yapmıyorsanız "Kampanya modu" kapalı olmalı.
+- **Promosyon kodları:** ör. `MAYA3AY` · %100 · 3 Aylık · 100 kullanım → ilk 100 firmaya 3 ay ücretsiz Pro.
 - **İletişim bilgileri** ve sosyal medya.
 - **Yasal metinler:** KVKK ve kullanım koşullarını bir hukukçuya kontrol ettirin.
 
@@ -141,17 +161,17 @@ Organizatör işlemleri `/api/account/*`, yönetim işlemleri `/api/admin/*` alt
 
 ## PRD'ye göre durum
 
-| PRD maddesi                          | Durum                                                                       |
-| ------------------------------------ | --------------------------------------------------------------------------- |
-| Marka renkleri ve modern arayüz      | Tamam                                                                       |
-| Promosyon kodu modülü                | Tamam                                                                       |
-| Kademeli ilan paketleri ve dopingler | Tamam. Ödeme şimdilik havale/EFT + panel onayı                              |
-| SMS OTP iletişim bariyeri            | Tamam. Netgsm hesabı ve ortam değişkenleri gerekli                          |
-| Kara liste (2 ihbar → kalıcı engel)  | Tamam                                                                       |
-| Organizatör randevu takvimi (CRM)    | Tamam. Kapasite, kapalı gün, ödeme takibi ve telefon takvimi ile ajanda     |
-| REST API v1                          | Tamam                                                                       |
-| Kartla ödeme (iyzico / PayTR)        | Bekliyor: şirket ve sanal POS başvurusu gerekli                             |
-| Android uygulaması                   | Hazır: Google Play'e TWA paketi olarak yüklenir (bkz. "Android uygulaması") |
+| PRD maddesi                           | Durum                                                                       |
+| ------------------------------------- | --------------------------------------------------------------------------- |
+| Marka renkleri ve modern arayüz       | Tamam                                                                       |
+| Promosyon kodu modülü                 | Tamam                                                                       |
+| Ücretsiz ilan + Pro üyelik, dopingler | Tamam. Ödeme şimdilik havale/EFT + panel onayı                              |
+| SMS OTP iletişim bariyeri             | Tamam. Netgsm hesabı ve ortam değişkenleri gerekli                          |
+| Kara liste (2 ihbar → kalıcı engel)   | Tamam                                                                       |
+| Organizatör randevu takvimi (CRM)     | Tamam. Kapasite, kapalı gün, ödeme takibi ve telefon takvimi ile ajanda     |
+| REST API v1                           | Tamam                                                                       |
+| Kartla ödeme (iyzico / PayTR)         | Bekliyor: şirket ve sanal POS başvurusu gerekli                             |
+| Android uygulaması                    | Hazır: Google Play'e TWA paketi olarak yüklenir (bkz. "Android uygulaması") |
 
 ## Yerelde çalıştırma
 
@@ -170,7 +190,7 @@ ADMIN_PASSWORD=deneme123 SMS_TEST_MODE=1 npm run dev:local   # http://localhost:
 npm test
 ```
 
-Uçtan uca testler yerel sunucuyu geçici bir veri klasörüyle başlatır ve kayıt → promosyonlu paket → onay → arama ve hizmet sayfaları → SMS doğrulama → iletişim → teklif talebi → değerlendirme → şifre sıfırlama → kara liste akışlarını dener. GitHub'a her gönderimde aynı testler GitHub Actions'ta çalışır.
+Uçtan uca testler yerel sunucuyu geçici bir veri klasörüyle başlatır ve kayıt → ücretsiz ilan → promosyonla Pro → onay → arama ve hizmet sayfaları → SMS doğrulama → iletişim → teklif talebi → değerlendirme → şifre sıfırlama → kara liste akışlarını dener. GitHub'a her gönderimde aynı testler GitHub Actions'ta çalışır.
 
 ## Proje yapısı
 

@@ -1,5 +1,6 @@
 // Firma sayfası (/firma/:slug-:id) ve favoriler (/favoriler)
 import { firmPath, liveListings } from "../listings.mjs";
+import { isProUntil } from "../pricing.mjs";
 import {
   absoluteUrl,
   categoryMap,
@@ -10,6 +11,7 @@ import {
   listingCard,
   otpDialog,
   pageHero,
+  proBadge,
   paragraphs,
   stars,
 } from "./layout.mjs";
@@ -103,6 +105,7 @@ export function renderFirm(c, owner, index, reviews = []) {
 
   const facts = [
     owner.phoneVerified ? `<span class="verified">${icon("check")}Onaylı hesap</span>` : "",
+    isProUntil(owner.proUntil) ? proBadge() : "",
     summary
       ? `<a class="firm-rating" href="#degerlendirmeler">${stars(summary.avg)}<strong>${fmtRating(summary.avg)}</strong> (${count} değerlendirme)</a>`
       : "",

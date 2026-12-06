@@ -1,10 +1,10 @@
 // Tüm sayfaların ortak parçaları: <head>, üst menü, alt bilgi ve yardımcılar.
 import { icon } from "../../../public/assets/js/icons.js";
-import { dopingActive, formatPrice, listingPath } from "../listings.mjs";
+import { dopingActive, formatPrice, isProListing, listingPath } from "../listings.mjs";
 import { searchPath } from "./urls.mjs";
 
 // CSS/JS değiştiğinde tarayıcı önbelleğini kırmak için artırın.
-export const ASSET_VERSION = "10";
+export const ASSET_VERSION = "11";
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -128,6 +128,10 @@ export const ratingBadge = (rating) =>
 export const favButton = (id, { label = false } = {}) =>
   `<button type="button" class="fav-btn${label ? " has-label" : ""}" data-fav="${esc(id)}" aria-pressed="false" aria-label="Favorilere ekle">${icon("heart")}${label ? "<span>Favorilere ekle</span>" : ""}</button>`;
 
+// Pro üye rozeti: ilan kartında küçük, ilan ve firma sayfasında "Pro organizatör"
+const proChip = `<span class="pro-chip" title="Pro organizatör">PRO</span>`;
+export const proBadge = () => `<span class="pro-badge">${icon("crown")}Pro organizatör</span>`;
+
 // İlan kartı (liste, ana sayfa ve benzer ilanlar)
 export function listingCard(x, cats, { eager = false, showcase = false } = {}) {
   const cat = cats.get(x.category);
@@ -144,7 +148,7 @@ export function listingCard(x, cats, { eager = false, showcase = false } = {}) {
       ${x.imageCount > 1 ? `<span class="cl-count">${icon("image")}${x.imageCount}</span>` : ""}
     </a>
     <div class="cl-body">
-      <p class="cl-cat">${esc(cat?.name || "Organizasyon")}</p>
+      <p class="cl-cat">${esc(cat?.name || "Organizasyon")}${isProListing(x) ? proChip : ""}</p>
       <h3><a href="${esc(href)}">${esc(x.title)}</a></h3>
       <p class="cl-loc">${icon("pin")}${esc(locationText(x))}${ratingBadge(x.rating)}</p>
       <div class="cl-foot">
@@ -206,6 +210,7 @@ function siteHeader(c, { home }) {
       <a href="/ilanlar">İlanlar</a>
       <a href="/#hizmetler">Hizmetler</a>
       <a href="/#nasil-calisir">Nasıl çalışır?</a>
+      <a href="/paketler">Paketler</a>
       <a href="/iletisim">İletişim</a>
       <a class="nav-fav" href="/favoriler" aria-label="Favorilerim">${icon("heart")}<span class="nav-fav-label">Favorilerim</span><b data-fav-count hidden></b></a>
       <a class="nav-account" href="/hesap/" data-account-link>${icon("user")}<span>Giriş yap</span></a>
@@ -237,6 +242,7 @@ function siteFooter(c) {
         <h4>Site</h4>
         <a href="/ilanlar">Tüm ilanlar</a>
         <a href="/hesap/#yeni-ilan">İlan ver</a>
+        <a href="/paketler">Organizatör paketleri</a>
         <a href="/hesap/">Firma girişi</a>
         <a href="/hesap/#musteri">Müşteri girişi</a>
         <a href="/favoriler">Favorilerim</a>

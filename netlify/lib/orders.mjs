@@ -1,26 +1,31 @@
-// Siparişler: ilan paketi ve doping satın alımları.
+// Siparişler: Pro üyelik (firma) ve doping (ilan) satın alımları.
 // Kartla ödeme altyapısı (iyzico/PayTR) bağlanana kadar ödemeler havale/EFT ile alınır ve panelden onaylanır.
 import { getStore } from "@netlify/blobs";
 import { randomBytes } from "node:crypto";
 import { HttpError } from "./http.mjs";
-import { addCredit, addDoping, getListing, setAwaitingOrder } from "./listings.mjs";
-import { DOPINGS, PACKAGES, applyDiscount, dopingPrice, packagePrice } from "./pricing.mjs";
+import { addDoping, getListing } from "./listings.mjs";
+import { DOPINGS, PACKAGES, SEGMENTS, applyDiscount, dopingPrice, proPrice } from "./pricing.mjs";
+import { grantPro, segmentOf, setAwaitingProOrder } from "./pro.mjs";
 import { checkPromo, redeemPromo } from "./promos.mjs";
+import { getUser } from "./users.mjs";
 
 const orderStore = () => getStore({ name: "orders", consistency: "strong" });
 export const ORDER_ID = /^\d{13}-[a-f0-9]{8}$/;
 export const ORDER_STATUSES = { awaiting: "Ödeme bekleniyor", paid: "Ödendi", cancelled: "İptal edildi" };
 
 // Ödeme öncesi fiyat hesabı (kod kullanılmaz, yalnızca kontrol edilir).
-export async function quote(content, { category, type, item, promoCode, userId }) {
+// Pro: item = süre (monthly/quarterly/yearly), segment firmanın ilanlarından hesaplanır.
+export async function quote(content, { type, item, promoCode, userId, tier }) {
   let price;
   let days;
   let label;
-  if (type === "package") {
-    if (!PACKAGES[item]) throw new HttpError(400, "Lütfen bir ilan paketi seçin.");
-    price = packagePrice(content, category, item);
+  let segment = 0;
+  if (type === "pro") {
+    if (!PACKAGES[item]) throw new HttpError(400, "Lütfen Pro üyelik süresini seçin.");
+    segment = userId ? await segmentOf(content, userId, tier) : [1, 2, 3].includes(Number(tier)) ? Number(tier) : 3;
+    price = proPrice(content, segment, item);
     days = PACKAGES[item].days;
-    label = `${PACKAGES[item].label} ilan paketi`;
+    label = `Pro üyelik · ${PACKAGES[item].label.replace(/ \(.*\)/, "")}`;
   } else if (type === "doping") {
     if (!DOPINGS[item]) throw new HttpError(400, "Geçersiz doping.");
     price = dopingPrice(content, item);
@@ -31,7 +36,7 @@ export async function quote(content, { category, type, item, promoCode, userId }
   }
   let promo = null;
   if (promoCode) {
-    if (type !== "package") throw new HttpError(400, "İndirim kodları yalnızca ilan paketlerinde geçerlidir.");
+    if (type !== "pro") throw new HttpError(400, "İndirim kodları yalnızca Pro üyelikte geçerlidir.");
     promo = await checkPromo(promoCode, { pkg: item, userId });
   }
   const amount = promo ? applyDiscount(price, promo.discountPercent) : price;
@@ -40,6 +45,8 @@ export async function quote(content, { category, type, item, promoCode, userId }
     item,
     label,
     days,
+    segment,
+    segmentName: SEGMENTS[segment] || "",
     price,
     discount: price - amount,
     amount,
@@ -48,11 +55,16 @@ export async function quote(content, { category, type, item, promoCode, userId }
   };
 }
 
-export async function createOrder(content, user, listing, { type, item, promoCode }) {
-  const q = await quote(content, { category: listing.category, type, item, promoCode, userId: user.id });
-  if (type === "package" && listing.awaitingOrder) {
-    throw new HttpError(409, "Bu ilan için ödemesi beklenen bir paket siparişi zaten var.");
+// listing yalnızca doping siparişlerinde gereklidir.
+export async function createOrder(content, user, { type, item, promoCode, tier, listing = null }) {
+  if (type === "doping" && !listing) throw new HttpError(400, "İlan bulunamadı.");
+  if (type === "pro" && user.awaitingProOrder && (await getOrder(user.awaitingProOrder))?.status === "awaiting") {
+    throw new HttpError(
+      409,
+      "Ödemesi beklenen bir Pro üyelik siparişiniz zaten var. Ödemeler sayfasından görebilirsiniz.",
+    );
   }
+  const q = await quote(content, { type, item, promoCode, tier, userId: user.id });
   if (q.promo) await redeemPromo(q.promo, user.id);
   const id = `${Date.now()}-${randomBytes(4).toString("hex")}`;
   const now = new Date().toISOString();
@@ -61,12 +73,13 @@ export async function createOrder(content, user, listing, { type, item, promoCod
     no: `OS-${id.slice(-8).toUpperCase()}`,
     userId: user.id,
     company: user.company,
-    listingId: listing.id,
-    listingTitle: listing.title,
+    listingId: listing?.id || "",
+    listingTitle: listing?.title || "",
     type: q.type,
     item: q.item,
     label: q.label,
     days: q.days,
+    segment: q.segment,
     price: q.price,
     discount: q.discount,
     amount: q.amount,
@@ -76,16 +89,21 @@ export async function createOrder(content, user, listing, { type, item, promoCod
     paidAt: q.amount === 0 ? now : "",
   };
   await orderStore().setJSON(id, order);
-  if (order.status === "paid") await applyOrder(order, listing);
-  else if (type === "package") await setAwaitingOrder(listing, id);
+  if (order.status === "paid") await applyOrder(order, { user, listing });
+  else if (type === "pro") await setAwaitingProOrder(user, id);
   return order;
 }
 
-async function applyOrder(order, listing) {
+// Eski modelin ilan paketi siparişleri ("package") de Pro süresi olarak uygulanır.
+async function applyOrder(order, { user, listing } = {}) {
+  if (order.type === "pro" || order.type === "package") {
+    // Kampanya (ücretsiz mod) siparişleri üst üste eklenmez; indirim kodları kişi başı bir kez kullanılır.
+    const stack = order.price > 0 || Boolean(order.promo);
+    await grantPro(user || order.userId, order.days, { orderId: order.id, stack });
+    return;
+  }
   listing ||= await getListing(order.listingId);
-  if (!listing) return;
-  if (order.type === "package") await addCredit(listing, order.days);
-  else await addDoping(listing, order.item, order.days);
+  if (listing) await addDoping(listing, order.item, order.days);
 }
 
 export async function getOrder(id) {
@@ -110,8 +128,10 @@ export async function cancelOrder(id) {
   if (order.status !== "awaiting") throw new HttpError(400, "Yalnızca ödeme bekleyen siparişler iptal edilebilir.");
   order.status = "cancelled";
   await orderStore().setJSON(order.id, order);
-  const listing = await getListing(order.listingId);
-  if (listing?.awaitingOrder === order.id) await setAwaitingOrder(listing, "");
+  if (order.type === "pro") {
+    const user = await getUser(order.userId);
+    if (user?.awaitingProOrder === order.id) await setAwaitingProOrder(user, "");
+  }
   return order;
 }
 

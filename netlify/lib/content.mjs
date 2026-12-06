@@ -61,6 +61,9 @@ export function normalizeContent(input) {
   }));
   content.events = normalizeSlugged(content.events);
   const { tiers, dopings } = content.pricing;
+  migrateTierPrices(tiers);
+  migrateFreeListingTexts(content);
+  content.pricing.freeListings = Math.min(30, Math.max(1, Math.round(content.pricing.freeListings)));
   for (const tier of Object.values(tiers))
     for (const k of ["monthly", "quarterly", "yearly"]) tier[k] = Math.max(0, tier[k]);
   for (const d of Object.values(dopings)) {
@@ -70,6 +73,44 @@ export function normalizeContent(input) {
   content.pricing.bank.iban = content.pricing.bank.iban.toUpperCase().replace(/[^A-Z0-9 ]/g, "");
   content.security.blacklistThreshold = Math.min(10, Math.max(1, Math.round(content.security.blacklistThreshold)));
   return content;
+}
+
+// Eski modelde kademe fiyatları ilan başına paket ücretiydi; hiç değiştirilmemişse (eski varsayılanlar)
+// yeni Pro üyelik fiyatlarıyla değiştirilir. Elle girilmiş fiyatlara dokunulmaz.
+const OLD_TIER_PRICES = { t1: [1250, 3000, 12500], t2: [550, 1320, 5500], t3: [250, 600, 2500] };
+function migrateTierPrices(tiers) {
+  const untouched = Object.entries(OLD_TIER_PRICES).every(([k, [m, q, y]]) => {
+    const t = tiers[k];
+    return t.monthly === m && t.quarterly === q && t.yearly === y;
+  });
+  if (!untouched) return;
+  for (const k of Object.keys(OLD_TIER_PRICES)) {
+    const { monthly, quarterly, yearly } = DEFAULT_CONTENT.pricing.tiers[k];
+    Object.assign(tiers[k], { monthly, quarterly, yearly });
+  }
+}
+
+// İlan vermek ücretsiz olunca eski "ücretli ilan paketi" metinleri, hiç değiştirilmemişse güncellenir.
+const OLD_TEXTS = {
+  faq: "İlanlar, hizmet türünüze göre belirlenen aylık, 3 aylık veya yıllık paketlerle yayınlanır. Lansman dönemine özel promosyon kodlarıyla paketinizi ücretsiz başlatabilirsiniz.",
+  vendorPoint: "Hizmet türünüze göre uygun fiyatlı ilan paketleri",
+  vendorText:
+    "İlanınızı yayınlayın, müşterileriniz sizi doğrudan arasın. Randevularınızı takviminizden yönetin, vitrin ve üst sıra dopingleriyle öne çıkın.",
+  terms: "- Üyelik ve ilan vermek ücretsizdir.\n",
+};
+function migrateFreeListingTexts(content) {
+  const d = DEFAULT_CONTENT;
+  const faq = content.faq.find((f) => f.a === OLD_TEXTS.faq);
+  if (faq) faq.a = d.faq.find((f) => f.id === "f3").a;
+  content.vendorPoints = content.vendorPoints.map((p) => (p === OLD_TEXTS.vendorPoint ? d.vendorPoints[1] : p));
+  if (content.sections.vendor.text === OLD_TEXTS.vendorText) content.sections.vendor.text = d.sections.vendor.text;
+  const terms = content.legal.terms;
+  if (terms.includes(OLD_TEXTS.terms) && !terms.includes("Pro üyelik")) {
+    content.legal.terms = terms.replace(
+      OLD_TEXTS.terms,
+      d.legal.terms.match(/- Üyelik ve ilan vermek[^]*?satın alınan süre boyunca geçerlidir\.\n/)[0],
+    );
+  }
 }
 
 // Google Play uygulaması: paket adı, imza parmak izleri (SHA-256, satır başına bir tane) ve mağaza bağlantısı

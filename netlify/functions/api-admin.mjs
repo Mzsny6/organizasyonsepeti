@@ -13,7 +13,6 @@ import {
   deleteListing,
   deleteReport,
   deleteUserListings,
-  extendListing,
   getListing,
   hideUserListings,
   listReports,
@@ -30,6 +29,7 @@ import { cityFromSlug } from "../lib/render/urls.mjs";
 import { REVIEW_ID, allReviews, deleteReview, deleteUserReviews, moderateReview } from "../lib/reviews.mjs";
 import { smsConfigured, smsTestMode } from "../lib/sms.mjs";
 import { statsFor } from "../lib/stats.mjs";
+import { isPro, migrateLegacyPackages, setProDays } from "../lib/pro.mjs";
 import { USER_ID, deleteUserRecord, getUser, listUsers, publicUser, saveUser, setUserPassword } from "../lib/users.mjs";
 
 const REPORT_ID = /^\d{13}-[a-f0-9]{10}$/;
@@ -41,6 +41,7 @@ function temporaryPassword() {
 }
 
 async function summary() {
+  await migrateLegacyPackages();
   const [index, users, reports, messages, orders, blacklist, reviews, today] = await Promise.all([
     readIndex(),
     listUsers(),
@@ -56,11 +57,11 @@ async function summary() {
   return json({
     listings: {
       pending: index.filter((x) => x.status === "pending").length,
-      active: index.filter((x) => x.status === "active" && x.expiresAt > now).length,
-      expired: index.filter((x) => x.status === "active" && x.expiresAt && x.expiresAt <= now).length,
+      active: index.filter((x) => x.status === "active").length,
       total: index.length,
     },
     organizers: users.filter((u) => (u.role || "organizer") === "organizer").length,
+    proMembers: users.filter((u) => isPro(u, now)).length,
     clients: users.filter((u) => u.role === "client").length,
     reports: reports.filter((r) => r.status === "open").length,
     unreadMessages: unread.filter((m) => m && !m.read).length,
@@ -94,14 +95,6 @@ async function listingsRoute(req, id, action) {
   if (action === "moderate" && req.method === "POST") {
     const { status, reason } = await readJson(req, 2048);
     await moderateListing(listing, status, reason);
-    await purgeSite();
-    return json({ listing });
-  }
-  // Ücretsiz süre ya da manuel paket tanımlama
-  if (action === "extend" && req.method === "POST") {
-    const days = Math.round(Number((await readJson(req, 512)).days));
-    if (!(days >= 1 && days <= 730)) return fail(400, "Gün sayısı 1 ile 730 arasında olmalı.");
-    await extendListing(listing, days);
     await purgeSite();
     return json({ listing });
   }
@@ -142,6 +135,15 @@ async function usersRoute(req, id, action) {
     user.sessionVersion = (user.sessionVersion || 1) + 1;
     await saveUser(user);
     if (banned) await hideUserListings(user.id, "Hesap askıya alındı.");
+    await purgeSite();
+    return json({ user: publicUser(user) });
+  }
+  // Pro üyelik hediye etme / kaldırma: bugünden itibaren gün sayısı (0 = kaldır)
+  if (action === "pro" && req.method === "POST") {
+    if (user.role === "client") return fail(400, "Pro üyelik yalnızca organizatörler içindir.");
+    const days = Math.round(Number((await readJson(req, 512)).days));
+    if (!(days >= 0 && days <= 1095)) return fail(400, "Gün sayısı 0 ile 1095 arasında olmalı.");
+    await setProDays(user, days, await getContent());
     await purgeSite();
     return json({ user: publicUser(user) });
   }

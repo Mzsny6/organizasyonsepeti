@@ -1,4 +1,4 @@
-// Üye hesabı: kayıt, giriş, profil; organizatörler için ilanlar, paketler, dopingler, takvim ve kara liste.
+// Üye hesabı: kayıt, giriş, profil; organizatörler için ilanlar, Pro üyelik, dopingler, takvim ve kara liste.
 import { recordEvent } from "../lib/analytics.mjs";
 import { isAdmin } from "../lib/auth.mjs";
 import { reportPhone } from "../lib/blacklist.mjs";
@@ -23,13 +23,16 @@ import {
   deleteListing,
   deleteUserListings,
   getListing,
+  isOpen,
+  planLimits,
   readIndex,
   renameCompany,
   setOwnerActive,
   updateListing,
 } from "../lib/listings.mjs";
 import { createOrder, listOrders, quote } from "../lib/orders.mjs";
-import { priceTable } from "../lib/pricing.mjs";
+import { SEGMENTS, priceTable } from "../lib/pricing.mjs";
+import { segmentOf } from "../lib/pro.mjs";
 import {
   REQUEST_ID,
   countNewRequests,
@@ -142,6 +145,21 @@ async function myListings(user) {
   return mine.map((x) => ({ ...x, stats: stats[x.id] }));
 }
 
+// Firmanın planı: ücretsiz / Pro, sınırlar, açık ilan sayısı ve Pro fiyat segmenti.
+async function planOf(user, content, listings) {
+  const limits = planLimits(user, content);
+  const segment = await segmentOf(content, user.id);
+  return {
+    ...limits,
+    proUntil: user.proUntil || "",
+    open: listings.filter(isOpen).length,
+    segment,
+    segmentName: SEGMENTS[segment],
+    hasListings: listings.some((x) => x.status !== "rejected"),
+    awaitingOrder: user.awaitingProOrder || "",
+  };
+}
+
 async function ownListing(user, id) {
   const listing = await getListing(id);
   return listing && listing.userId === user.id ? listing : null;
@@ -156,22 +174,9 @@ async function listingRoutes(req, user, content, rest) {
       return fail(429, "Bugün için ilan oluşturma sınırına ulaştınız. Yarın tekrar deneyin.");
     }
     const body = await readJson(req, 64 * 1024);
-    // Önce fiyat kontrol edilir; paket ya da kod geçersizse ilan oluşturulmaz.
-    await quote(content, {
-      category: body.category,
-      type: "package",
-      item: body.package,
-      promoCode: body.promo,
-      userId: user.id,
-    });
     const listing = await createListing(user, body, content, { adminSession: await isAdmin(req) });
     await Promise.all([countHit("listing-create", user.id, DAY), recordEvent("listing")]);
-    const order = await createOrder(content, user, listing, {
-      type: "package",
-      item: body.package,
-      promoCode: body.promo,
-    });
-    return json({ listing: await getListing(listing.id), order }, 201);
+    return json({ listing }, 201);
   }
 
   const listing = id && (await ownListing(user, id));
@@ -190,18 +195,14 @@ async function listingRoutes(req, user, content, rest) {
   }
   if (action === "status" && method === "POST") {
     const { active } = await readJson(req, 1024);
-    await setOwnerActive(listing, Boolean(active));
+    await setOwnerActive(listing, Boolean(active), { user, content });
     await purgeSite();
     return json({ listing });
   }
-  // Paket yenileme ve doping satın alma
-  if ((action === "renew" || action === "doping") && method === "POST") {
+  // Doping satın alma
+  if (action === "doping" && method === "POST") {
     const body = await readJson(req, 2048);
-    const order = await createOrder(content, user, listing, {
-      type: action === "renew" ? "package" : "doping",
-      item: action === "renew" ? body.package : body.doping,
-      promoCode: action === "renew" ? body.promo : "",
-    });
+    const order = await createOrder(content, user, { type: "doping", item: body.doping, listing });
     await purgeSite();
     return json({ order, listing: await getListing(listing.id) }, 201);
   }
@@ -249,9 +250,11 @@ export default async (req, context) => {
 
     if (section === "me" && method === "GET") {
       const organizer = (user.role || "organizer") === "organizer";
+      const listings = organizer ? await myListings(user) : [];
       return json({
         user: publicUser(user),
-        listings: organizer ? await myListings(user) : [],
+        listings,
+        plan: organizer ? await planOf(user, content, listings) : null,
         pricing: organizer ? priceTable(content) : null,
         newRequests: organizer ? await countNewRequests(user.id) : 0,
       });
@@ -296,7 +299,28 @@ export default async (req, context) => {
 
     if (section === "quote" && method === "POST") {
       const body = await readJson(req, 2048);
-      return json({ quote: await quote(content, { ...body, promoCode: body.promo, userId: user.id }) });
+      return json({
+        quote: await quote(content, {
+          type: body.type,
+          item: body.item,
+          tier: body.tier,
+          promoCode: body.promo,
+          userId: user.id,
+        }),
+      });
+    }
+
+    // Pro üyelik satın alma (havale/EFT; tutar 0 ise hemen tanımlanır)
+    if (section === "pro" && method === "POST") {
+      const body = await readJson(req, 2048);
+      const order = await createOrder(content, user, {
+        type: "pro",
+        item: body.package,
+        tier: body.tier,
+        promoCode: body.promo,
+      });
+      if (order.status === "paid") await purgeSite();
+      return json({ order }, 201);
     }
 
     if (section === "orders" && method === "GET") return json({ orders: await listOrders({ userId: user.id }) });

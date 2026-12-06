@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeContent } from "../netlify/lib/content.mjs";
 import { firmPath, isLive, parseFirmParam, parseListingParam, searchIndex } from "../netlify/lib/listings.mjs";
-import { applyDiscount, packagePrice } from "../netlify/lib/pricing.mjs";
+import { applyDiscount, planFeatures, proPrice, tierOf } from "../netlify/lib/pricing.mjs";
 import { googleVerification } from "../netlify/lib/render/layout.mjs";
 import { cityFromSlug, citySlug, searchPath } from "../netlify/lib/render/urls.mjs";
 import { validateRequest } from "../netlify/lib/requests.mjs";
@@ -43,21 +43,35 @@ test("Türkçe metin ve adresler", () => {
   assert.equal(parseFirmParam(path.slice(7)), "a1b2c3d4e5f6");
 });
 
-test("kademeli paket fiyatları (PRD tablosu)", () => {
-  assert.equal(packagePrice(content, "dugun-salonu", "monthly"), 1250);
-  assert.equal(packagePrice(content, "dugun-salonu", "quarterly"), 3000);
-  assert.equal(packagePrice(content, "dugun-salonu", "yearly"), 12500);
-  assert.equal(packagePrice(content, "fotografci", "monthly"), 550);
-  assert.equal(packagePrice(content, "fotografci", "quarterly"), 1320);
-  assert.equal(packagePrice(content, "palyaco", "monthly"), 250);
-  assert.equal(packagePrice(content, "palyaco", "yearly"), 2500);
-  assert.equal(applyDiscount(1320, 100), 0);
+test("Pro üyelik fiyatları segmente göre", () => {
+  assert.equal(tierOf(content, "dugun-salonu"), 1);
+  assert.equal(tierOf(content, "fotografci"), 2);
+  assert.equal(tierOf(content, "palyaco"), 3);
+  assert.equal(proPrice(content, 1, "monthly"), 999);
+  assert.equal(proPrice(content, 1, "yearly"), 9990);
+  assert.equal(proPrice(content, 2, "quarterly"), 1349);
+  assert.equal(proPrice(content, 3, "monthly"), 249);
+  assert.equal(applyDiscount(1349, 100), 0);
   assert.equal(applyDiscount(1000, 25), 750);
-  const free = normalizeContent({ pricing: { freeMode: true } });
-  assert.equal(packagePrice(free, "dugun-salonu", "yearly"), 0);
+  const campaign = normalizeContent({ pricing: { freeMode: true } });
+  assert.equal(proPrice(campaign, 1, "yearly"), 0, "kampanya modunda Pro ücretsiz");
+  assert.equal(content.pricing.freeListings, 3);
+  assert.equal(normalizeContent({ pricing: { freeListings: 500 } }).pricing.freeListings, 30);
+  assert.deepEqual(planFeatures(content)[0], ["İlan sayısı", "3 ilan", "Sınırsız ilan"]);
+
+  // Eski (ilan paketi) varsayılan fiyatlar hiç değiştirilmemişse yenileriyle değişir; değiştirilmişse korunur.
+  const oldTiers = {
+    t1: { monthly: 1250, quarterly: 3000, yearly: 12500 },
+    t2: { monthly: 550, quarterly: 1320, yearly: 5500 },
+    t3: { monthly: 250, quarterly: 600, yearly: 2500 },
+  };
+  assert.equal(normalizeContent({ pricing: { tiers: oldTiers } }).pricing.tiers.t2.quarterly, 1349);
+  const custom = structuredClone(oldTiers);
+  custom.t3.monthly = 300;
+  assert.equal(normalizeContent({ pricing: { tiers: custom } }).pricing.tiers.t3.monthly, 300);
 });
 
-test("arama: süresi dolan ilan gizlenir, kategori üst sıra dopingi öne çıkar", () => {
+test("arama: ilanlar süresiz yayında, Pro ve kategori üst sıra dopingi öne çıkar", () => {
   const base = {
     status: "active",
     city: "İstanbul",
@@ -68,34 +82,34 @@ test("arama: süresi dolan ilan gizlenir, kategori üst sıra dopingi öne çık
     text: "fotograf",
   };
   const index = [
-    { ...base, id: "a", category: "fotografci", expiresAt: future(10), publishedAt: future(-1) },
-    { ...base, id: "b", category: "fotografci", expiresAt: future(10), publishedAt: future(-5) },
-    {
-      ...base,
-      id: "c",
-      category: "fotografci",
-      expiresAt: future(10),
-      publishedAt: future(-9),
-      dopings: { categoryTop: future(3) },
-    },
-    { ...base, id: "d", category: "fotografci", expiresAt: future(-1), publishedAt: future(-2) },
-    { ...base, id: "e", category: "palyaco", expiresAt: future(10), publishedAt: future(-1.5) },
-    { ...base, id: "f", category: "fotografci", status: "pending", expiresAt: future(10), publishedAt: "" },
+    { ...base, id: "a", category: "fotografci", publishedAt: future(-1) },
+    { ...base, id: "b", category: "fotografci", publishedAt: future(-5), proUntil: future(20) },
+    { ...base, id: "c", category: "fotografci", publishedAt: future(-9), dopings: { categoryTop: future(3) } },
+    { ...base, id: "d", category: "fotografci", publishedAt: future(-2), proUntil: future(-1) },
+    { ...base, id: "e", category: "palyaco", publishedAt: future(-1.5) },
+    { ...base, id: "f", category: "fotografci", status: "pending", publishedAt: "" },
   ];
-  assert.equal(isLive(index[3]), false);
+  assert.equal(isLive(index[3]), true, "eski paket bitişi ilanı yayından kaldırmaz");
+  assert.equal(isLive(index[5]), false);
   const all = searchIndex(index, {});
   assert.deepEqual(
     all.items.map((x) => x.id),
-    ["a", "e", "b", "c"],
+    ["b", "a", "e", "d", "c"],
+    "Pro firmanın ilanı ücretsiz ilanların üstünde; süresi biten Pro öne çıkmaz",
   );
   const category = searchIndex(index, { category: "fotografci" });
   assert.deepEqual(
     category.items.map((x) => x.id),
-    ["c", "a", "b"],
+    ["c", "b", "a", "d"],
     "doping yalnızca kendi kategorisinde öne çıkarır",
   );
   assert.equal(searchIndex(index, { max: 500 }).total, 0);
-  assert.equal(searchIndex(index, { q: "Fotoğraf" }).total, 4);
+  assert.equal(searchIndex(index, { q: "Fotoğraf" }).total, 5);
+  assert.deepEqual(
+    searchIndex(index, { sort: "yeni" }).items.map((x) => x.id),
+    ["a", "e", "d", "b", "c"],
+    "en yeni sıralamasında Pro önceliği yok",
+  );
 });
 
 test("teklif talebi doğrulaması", () => {

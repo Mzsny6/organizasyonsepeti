@@ -1,6 +1,6 @@
 // Ana sayfa
 import { CITY_NAMES } from "../../../public/assets/js/locations.js";
-import { countBy, dopingActive, liveListings, searchIndex } from "../listings.mjs";
+import { countBy, dopingActive, isProListing, liveListings, searchIndex } from "../listings.mjs";
 import { categoryMap, esc, icon, imageUrl, layout, listingCard, paragraphs, safeUrl, sectionHead } from "./layout.mjs";
 import { searchPath } from "./urls.mjs";
 
@@ -190,7 +190,23 @@ function categories(c, counts) {
   </section>`;
 }
 
-// Ana Sayfa Vitrini dopingi: yatay kaydırmalı alan
+// Ana sayfa vitrini: önce "Ana Sayfa Vitrini" dopingi alan ilanlar, boş kalan yerlerde Pro üyelerin
+// ilanları karışık sırayla (sayfa her yenilendiğinde farklı Pro ilanlar öne gelir).
+const SHOWCASE_SIZE = 12;
+function showcaseItems(live) {
+  const paid = live
+    .filter((x) => dopingActive(x, "showcase"))
+    .sort((a, b) => (a.dopings.showcase < b.dopings.showcase ? 1 : -1))
+    .slice(0, 16);
+  const pro = live.filter((x) => !paid.includes(x) && isProListing(x));
+  for (let i = pro.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pro[i], pro[j]] = [pro[j], pro[i]];
+  }
+  return [...paid, ...pro.slice(0, Math.max(0, SHOWCASE_SIZE - paid.length))];
+}
+
+// Ana Sayfa Vitrini: yatay kaydırmalı alan
 function showcase(c, items) {
   if (!items.length) return "";
   const cats = categoryMap(c);
@@ -204,7 +220,7 @@ function showcase(c, items) {
         </div>
       </header>
       <div class="showcase-track" data-slider tabindex="0" aria-label="Vitrin ilanları">
-        ${items.map((x) => listingCard(x, cats, { showcase: true })).join("")}
+        ${items.map((x) => listingCard(x, cats, { showcase: dopingActive(x, "showcase") })).join("")}
       </div>
     </div>
   </section>`;
@@ -286,7 +302,7 @@ function vendor(c) {
           ${c.vendorPoints.length ? `<ul class="vendor-points">${c.vendorPoints.map((p) => `<li>${icon("check")}<span>${esc(p)}</span></li>`).join("")}</ul>` : ""}
           <div class="vendor-actions">
             <a class="btn btn-action" href="/hesap/#yeni-ilan">${icon("plus")}İlan Ver</a>
-            <a class="btn btn-ghost-light" href="/hesap/">Organizatör girişi</a>
+            <a class="btn btn-ghost-light" href="/paketler">Paketleri incele</a>
           </div>
         </div>
         <div class="vendor-art" aria-hidden="true">${heroArt()}</div>
@@ -317,15 +333,11 @@ function faq(c) {
 export function renderHome(c, index) {
   const s = c.settings;
   const live = liveListings(index);
-  const showcaseItems = live
-    .filter((x) => dopingActive(x, "showcase"))
-    .sort((a, b) => (a.dopings.showcase < b.dopings.showcase ? 1 : -1))
-    .slice(0, 16);
   const recent = searchIndex(index, { sort: "yeni" }).items.slice(0, 8);
   const body = [
     hero(c, live.length),
     events(c, countBy(index, "events")),
-    showcase(c, showcaseItems),
+    showcase(c, showcaseItems(live)),
     categories(c, countBy(index, "category")),
     recent.length
       ? listingSection(c, c.sections.recent, recent, {

@@ -50,7 +50,7 @@ const TEMPLATES = {
   faq: { q: "", a: "" },
 };
 
-const PACKAGE_LABELS = { "": "Tüm paketler", monthly: "1 Aylık", quarterly: "3 Aylık", yearly: "Yıllık" };
+const PACKAGE_LABELS = { "": "Tüm süreler", monthly: "1 Aylık", quarterly: "3 Aylık", yearly: "Yıllık" };
 const DOPING_LABELS = {
   showcase: "Ana Sayfa Vitrini",
   categoryTop: "Kategori Üst Sıra",
@@ -572,7 +572,11 @@ function dashboardBody() {
       "SMS test modunda: kodlar gönderilmiyor, sunucu kaydına yazılıyor. Canlı kullanımda SMS_TEST_MODE ayarını kaldırın.",
     ]);
   }
-  if (c.pricing.freeMode) notices.push(["info", "Ücretsiz mod açık: tüm ilan paketleri ve dopingler ücretsiz."]);
+  if (c.pricing.freeMode)
+    notices.push([
+      "info",
+      "Kampanya modu açık: Pro üyelik ve dopingler herkese ücretsiz. Pro satışına başlamak için Fiyatlandırma → Kampanya modunu kapatın.",
+    ]);
   else if (!c.pricing.bank.iban)
     notices.push([
       "warn",
@@ -610,6 +614,7 @@ function dashboardBody() {
       stat(s.unreadMessages, "Okunmamış mesaj", "mesajlar"),
       stat(s.listings.active, "Yayındaki ilan", "ilanlar"),
       stat(s.organizers, "Organizatör", "uyeler"),
+      stat(s.proMembers || 0, "Pro üye", "uyeler"),
       stat(s.clients, "Doğrulanmış ziyaretçi", "uyeler"),
       stat(fmtPrice(s.revenue) || "0 ₺", "Toplam tahsilat", "odemeler"),
     ),
@@ -635,34 +640,19 @@ function dashboardBody() {
 
 let listingTab = "pending";
 let listingQuery = "";
-const paid = (x) => x.credit > 0 || (x.expiresAt && x.expiresAt > nowIso());
+const isProListing = (x) => Boolean(x.proUntil && x.proUntil > nowIso());
 const LISTING_TABS = {
-  pending: ["Onay bekleyen", (x) => x.status === "pending" && paid(x) && !x.awaitingOrder],
-  payment: ["Ödeme bekleyen", (x) => x.status === "pending" && x.awaitingOrder],
-  nopackage: ["Paketsiz", (x) => x.status === "pending" && !paid(x) && !x.awaitingOrder],
-  live: ["Yayında", (x) => x.status === "active" && x.expiresAt > nowIso()],
-  expired: ["Süresi dolan", (x) => x.status === "active" && !(x.expiresAt > nowIso())],
+  pending: ["Onay bekleyen", (x) => x.status === "pending"],
+  live: ["Yayında", (x) => x.status === "active"],
+  pro: ["Pro", (x) => x.status === "active" && isProListing(x)],
   rejected: ["Reddedilen", (x) => x.status === "rejected"],
   passive: ["Pasif", (x) => x.status === "passive"],
   all: ["Tümü", () => true],
 };
 
 function listingState(x) {
-  for (const [key, [label, test]] of Object.entries(LISTING_TABS)) {
-    if (key !== "all" && test(x))
-      return [
-        label,
-        {
-          pending: "alert",
-          payment: "warn",
-          nopackage: "warn",
-          live: "ok",
-          expired: "muted",
-          rejected: "bad",
-          passive: "muted",
-        }[key],
-      ];
-  }
+  const TONES = { pending: "alert", live: "ok", rejected: "bad", passive: "muted" };
+  for (const key of Object.keys(TONES)) if (LISTING_TABS[key][1](x)) return [LISTING_TABS[key][0], TONES[key]];
   return ["—", "muted"];
 }
 
@@ -746,6 +736,7 @@ function listingRow(x, reload) {
           "div",
           { class: "mod-top" },
           statusChip(label, tone),
+          isProListing(x) ? statusChip("Pro", "accent") : null,
           activeDopings.map(([k]) => statusChip(DOPING_LABELS[k], "accent")),
           h("small", {}, `#${x.id.toUpperCase()}`),
         ),
@@ -760,7 +751,6 @@ function listingRow(x, reload) {
           {},
           [
             `Eklendi ${fmtDay(x.createdAt)}`,
-            x.expiresAt ? `Bitiş ${fmtDay(x.expiresAt)}` : x.credit ? `${x.credit} gün ödenmiş` : "",
             `${x.stats?.view || 0} görüntülenme · ${x.stats?.phone || 0} telefon · ${x.stats?.whatsapp || 0} WhatsApp · ${x.stats?.request || 0} talep`,
           ]
             .filter(Boolean)
@@ -780,7 +770,7 @@ async function listingDetail(id, box, reload) {
     await act(promise, message);
     await reload();
   };
-  const isLive = l.status === "active" && l.expiresAt > nowIso();
+  const isLive = l.status === "active";
   const dopingSelect = h(
     "select",
     {},
@@ -829,14 +819,7 @@ async function listingDetail(id, box, reload) {
             ["Telefon", `${l.phone}${l.whatsapp ? " (WhatsApp)" : ""}`],
             ["Instagram", l.instagram ? `@${l.instagram}` : "—"],
             ["Takvim", l.showCalendar ? "İlanda gösteriliyor" : "Gizli"],
-            [
-              "Yayın",
-              l.expiresAt
-                ? `${fmtDay(l.expiresAt)} tarihine kadar`
-                : l.credit
-                  ? `Onaylanınca ${l.credit} gün`
-                  : "Paket yok",
-            ],
+            ["Firma planı", isProListing(l) ? `Pro · ${fmtDay(l.proUntil)} tarihine kadar` : "Ücretsiz"],
           ].map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))),
         ),
       ),
@@ -858,14 +841,12 @@ async function listingDetail(id, box, reload) {
         h(
           "div",
           { class: "mod-actions" },
-          l.status !== "active" || !isLive
+          !isLive
             ? h(
                 "button",
                 {
                   type: "button",
                   class: "btn btn-primary btn-sm",
-                  disabled: !paid(l),
-                  title: paid(l) ? "" : "Önce ödemeyi onaylayın ya da süre ekleyin.",
                   onclick: () =>
                     run(
                       api(`/api/admin/listings/${id}/moderate`, { method: "POST", body: { status: "active" } }),
@@ -906,22 +887,6 @@ async function listingDetail(id, box, reload) {
                 "Yayından kaldır",
               )
             : null,
-          h(
-            "button",
-            {
-              type: "button",
-              class: "btn btn-light btn-sm",
-              onclick: () => {
-                const days = prompt("Yayın süresine kaç gün eklensin? (ücretsiz/manuel paket)", "30");
-                if (days)
-                  run(
-                    api(`/api/admin/listings/${id}/extend`, { method: "POST", body: { days: Number(days) } }),
-                    `${days} gün eklendi.`,
-                  );
-              },
-            },
-            "Süre ekle",
-          ),
           isLive
             ? h(
                 "a",
@@ -1047,7 +1012,9 @@ function renderOrdersAdmin() {
                 h(
                   "tr",
                   {},
-                  ["Sipariş", "Tarih", "Organizatör", "Ürün", "İlan", "Tutar", "Durum", ""].map((t) => h("th", {}, t)),
+                  ["Sipariş", "Tarih", "Organizatör", "Ürün", "Kapsam", "Tutar", "Durum", ""].map((t) =>
+                    h("th", {}, t),
+                  ),
                 ),
               ),
               h(
@@ -1061,7 +1028,7 @@ function renderOrdersAdmin() {
                     h("td", {}, fmtDate(o.createdAt)),
                     h("td", {}, o.company),
                     h("td", {}, o.label, o.promo ? h("small", { class: "muted" }, ` · ${o.promo}`) : null),
-                    h("td", {}, o.listingTitle),
+                    h("td", {}, o.listingTitle || "Tüm firma"),
                     h(
                       "td",
                       {},
@@ -1161,7 +1128,7 @@ function renderPromos() {
       field(editing, { key: "discountPercent", label: "İndirim (%)", type: "number", min: 1, max: 100 }),
       field(editing, {
         key: "package",
-        label: "Geçerli paket",
+        label: "Geçerli Pro süresi",
         type: "select",
         options: Object.entries(PACKAGE_LABELS),
       }),
@@ -1175,7 +1142,7 @@ function renderPromos() {
       wrap,
       card(
         "Yeni kod / düzenle",
-        "Örnek: MAYA3AY · %100 · 3 Aylık · ilk 100 kişi. Her organizatör bir kodu bir kez kullanabilir.",
+        "Kodlar Pro üyelikte geçerlidir. Örnek: MAYA3AY · %100 · 3 Aylık · ilk 100 kişi → 3 ay ücretsiz Pro. Her organizatör bir kodu bir kez kullanabilir.",
         form,
       ),
       promos.length
@@ -1256,6 +1223,8 @@ function renderPromos() {
 /* ---------- Üyeler ---------- */
 
 let userTab = "organizer";
+const isProUser = (u) => Boolean(u.proUntil && u.proUntil > nowIso());
+const daysLeft = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 864e5));
 let userQuery = "";
 
 function renderUsers() {
@@ -1310,7 +1279,7 @@ function renderUsers() {
                   "tr",
                   {},
                   (userTab === "organizer"
-                    ? ["Firma", "İletişim", "T.C./VKN", "İlanlar", "Üyelik", "Durum", ""]
+                    ? ["Firma", "İletişim", "T.C./VKN", "İlanlar", "Plan", "Üyelik", "Durum", ""]
                     : ["Telefon", "Doğrulama", "Durum", ""]
                   ).map((t) => h("th", {}, t)),
                 ),
@@ -1335,6 +1304,20 @@ function renderUsers() {
                       );
                       load();
                     }),
+                    u.role !== "client"
+                      ? action(isProUser(u) ? "Pro süresi" : "Pro ver", "btn-light", async () => {
+                          const days = prompt(
+                            `${u.company} için bugünden itibaren kaç gün Pro tanımlansın? (0 = Pro'yu kaldır)`,
+                            isProUser(u) ? String(daysLeft(u.proUntil)) : "90",
+                          );
+                          if (days === null || days.trim() === "") return;
+                          await act(
+                            api(`/api/admin/users/${u.id}/pro`, { method: "POST", body: { days: Number(days) } }),
+                            Number(days) > 0 ? `${days} gün Pro tanımlandı.` : "Pro üyelik kaldırıldı.",
+                          );
+                          load();
+                        })
+                      : null,
                     u.role !== "client"
                       ? action("Şifre sıfırla", "btn-light", async () => {
                           if (!confirm(`${u.company} için yeni geçici şifre oluşturulsun mu?`)) return;
@@ -1372,6 +1355,15 @@ function renderUsers() {
                           "td",
                           {},
                           `${u.listings.active} yayında · ${u.listings.pending} bekleyen · ${u.listings.total} toplam`,
+                        ),
+                        h(
+                          "td",
+                          {},
+                          isProUser(u)
+                            ? [statusChip("Pro", "accent"), h("br"), h("small", { class: "muted" }, fmtDay(u.proUntil))]
+                            : u.awaitingProOrder
+                              ? statusChip("Pro ödemesi bekleniyor", "warn")
+                              : "Ücretsiz",
                         ),
                         h("td", {}, fmtDay(u.createdAt)),
                         h("td", {}, status),
@@ -1689,7 +1681,7 @@ const PAGES = {
   },
   ilanlar: {
     title: "İlanlar",
-    description: "Onay kuyruğu ve tüm ilanlar. Ödemesi onaylanmamış ilan yayına alınamaz.",
+    description: "Onay kuyruğu ve tüm ilanlar. İlan vermek ücretsizdir; her ilan yayına girmeden önce kontrol edilir.",
     render: renderListingsAdmin,
   },
   odemeler: {
@@ -1746,7 +1738,7 @@ const PAGES = {
 
   kategoriler: {
     title: "Hizmet kategorileri",
-    description: "Organizatör türleri. Kademe (Tier), ilan paketi fiyatını belirler.",
+    description: "Organizatör türleri. Kademe (Tier), firmanın Pro üyelik fiyat segmentini belirler.",
     render: () => [
       card(
         "Kategoriler",
@@ -1837,18 +1829,23 @@ const PAGES = {
 
   fiyatlar: {
     title: "Fiyatlandırma",
-    description: "İlan paketleri (kademeye göre), dopingler ve havale/EFT bilgileri.",
+    description: "Ücretsiz plan sınırı, Pro üyelik fiyatları (segmente göre), dopingler ve havale/EFT bilgileri.",
     render: () => {
       const p = state.content.pricing;
       return [
         card(
-          "Ücretsiz mod",
-          "Açıkken organizatörler paket ve doping için ödeme yapmaz (lansman dönemi).",
-          formGrid(p, [{ key: "freeMode", label: "Durum", type: "toggle", toggleLabel: "Tüm paketler ücretsiz" }]),
+          "Ücretsiz plan",
+          "İlan vermek herkese ücretsizdir. Ücretsiz planda bir firmanın aynı anda yayında/onayda olabilecek ilan sayısı (Pro'da sınırsız).",
+          formGrid(p, [{ key: "freeListings", label: "İlan sınırı", type: "number", min: 1, max: 30 }]),
+        ),
+        card(
+          "Kampanya modu",
+          "Açıkken Pro üyelik ve dopingler herkese ücretsizdir (kampanya / lansman dönemi). Ücretsiz alınan Pro süreleri üst üste eklenmez.",
+          formGrid(p, [{ key: "freeMode", label: "Durum", type: "toggle", toggleLabel: "Pro ve dopingler ücretsiz" }]),
         ),
         ...["t1", "t2", "t3"].map((t, i) =>
           card(
-            `Tier ${i + 1} · ${p.tiers[t].name}`,
+            `Pro fiyatı · Tier ${i + 1} · ${p.tiers[t].name}`,
             state.content.categories
               .filter((c) => c.tier === i + 1)
               .map((c) => c.name)

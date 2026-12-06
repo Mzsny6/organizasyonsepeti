@@ -1,5 +1,6 @@
 // İlan detay sayfası (/ilan/:slug-:id)
 import { REPORT_REASONS, firmPath, formatPrice, liveListings, listingPath, searchIndex } from "../listings.mjs";
+import { isProUntil } from "../pricing.mjs";
 import {
   absoluteUrl,
   categoryMap,
@@ -8,6 +9,7 @@ import {
   favButton,
   imageUrl,
   otpDialog,
+  proBadge,
   ratingBadge,
   layout,
   listingCard,
@@ -179,6 +181,7 @@ export function renderListing(c, listing, owner, index) {
             <div>
               <a class="vendor-name" href="${esc(firmPath(listing))}">${esc(listing.company)}</a>
               ${owner?.phoneVerified ? `<span class="verified">${icon("check")}Onaylı hesap</span>` : ""}
+              ${isProUntil(owner?.proUntil) ? proBadge() : ""}
               ${rating ? `<a class="vendor-rating" href="${esc(firmPath(listing))}#degerlendirmeler">${ratingBadge(rating)} değerlendirme</a>` : ""}
               ${owner ? `<small>${monthYear(owner.createdAt)} tarihinden beri üye</small>` : ""}
               ${firmCount > 1 ? `<a class="text-link vendor-all" href="${esc(firmPath(listing))}">Firmanın tüm ilanları (${firmCount})${icon("arrow")}</a>` : ""}

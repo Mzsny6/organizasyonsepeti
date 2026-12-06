@@ -53,6 +53,7 @@ const TERMS = `{siteName}, organizasyon hizmeti veren firmalar ile organizasyon 
 ## Üyelik
 
 - Üyelik ve ilan vermek ücretsizdir.
+- Pro üyelik ve dopingler isteğe bağlı, ücretli hizmetlerdir; satın alınan süre boyunca geçerlidir.
 - Üyelik sırasında verdiğiniz bilgilerin doğru ve güncel olmasından siz sorumlusunuz.
 - Hesabınızın şifresini korumak sizin sorumluluğunuzdadır.
 
@@ -120,19 +121,19 @@ export const DEFAULT_CONTENT = {
     vendor: {
       eyebrow: "Organizatörler için",
       title: "İşinizi büyütün, komisyon ödemeyin",
-      text: "İlanınızı yayınlayın, müşterileriniz sizi doğrudan arasın. Randevularınızı takviminizden yönetin, vitrin ve üst sıra dopingleriyle öne çıkın.",
+      text: "İlanınızı ücretsiz yayınlayın, müşterileriniz sizi doğrudan arasın. Randevularınızı takviminizden yönetin; isterseniz Pro üyelikle bir adım öne çıkın.",
     },
     faq: { eyebrow: "Sıkça sorulanlar", title: "Merak ettikleriniz", text: "" },
   },
 
   vendorPoints: [
     "Komisyon yok: müşterilerinizle doğrudan anlaşın",
-    "Hizmet türünüze göre uygun fiyatlı ilan paketleri",
+    "İlan vermek ücretsiz; isterseniz Pro üyelikle öne çıkın",
     "Vitrin ve kategori üst sıra dopingleriyle öne çıkın",
     "Randevu takvimi ve çifte rezervasyon uyarısı",
   ],
 
-  // Organizatör (hizmet veren) türleri. tier: ilan paketi fiyat kademesi (1 üst, 2 orta, 3 mikro).
+  // Organizatör (hizmet veren) türleri. tier: Pro üyelik fiyat kademesi (1 üst, 2 orta, 3 mikro).
   categories: [
     { id: "dugun-salonu", slug: "dugun-salonu", name: "Düğün Salonu", icon: "building", tier: 1 },
     { id: "davet-evi", slug: "davet-evi", name: "Davet Evi", icon: "home", tier: 1 },
@@ -191,7 +192,7 @@ export const DEFAULT_CONTENT = {
     {
       id: "f3",
       q: "İlan vermek ücretli mi?",
-      a: "İlanlar, hizmet türünüze göre belirlenen aylık, 3 aylık veya yıllık paketlerle yayınlanır. Lansman dönemine özel promosyon kodlarıyla paketinizi ücretsiz başlatabilirsiniz.",
+      a: "Hayır. İlan vermek ve müşterilerin size doğrudan ulaşması ücretsizdir, komisyon da alınmaz. Daha çok öne çıkmak isteyen firmalar için isteğe bağlı Pro üyelik vardır; ayrıntılar Paketler sayfasında.",
     },
     {
       id: "f4",
@@ -207,11 +208,13 @@ export const DEFAULT_CONTENT = {
 
   // PRD fiyatlandırması (TL). Panelden değiştirilebilir.
   pricing: {
-    freeMode: false, // açıkken tüm paketler ücretsizdir (ödeme adımı atlanır)
+    freeMode: false, // kampanya: açıkken Pro üyelik ve dopingler ücretsizdir (ödeme adımı atlanır)
+    freeListings: 3, // ücretsiz planda aynı anda açık (yayında ya da onay bekleyen) ilan sayısı
+    // Pro üyelik fiyatları, firmanın hizmet segmentine göre (ilanlarındaki en üst kademe)
     tiers: {
-      t1: { name: "Üst segment", monthly: 1250, quarterly: 3000, yearly: 12500 },
-      t2: { name: "Orta segment", monthly: 550, quarterly: 1320, yearly: 5500 },
-      t3: { name: "Mikro segment", monthly: 250, quarterly: 600, yearly: 2500 },
+      t1: { name: "Üst segment", monthly: 999, quarterly: 2699, yearly: 9990 },
+      t2: { name: "Orta segment", monthly: 499, quarterly: 1349, yearly: 4990 },
+      t3: { name: "Mikro segment", monthly: 249, quarterly: 669, yearly: 2490 },
     },
     dopings: {
       showcase: { price: 400, days: 7 },

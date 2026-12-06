@@ -196,6 +196,8 @@ export const publicUser = (user) => ({
   phoneVerified: Boolean(user.phoneVerified),
   tcVkn: user.tcVkn ? `${"•".repeat(user.tcVkn.length - 4)}${user.tcVkn.slice(-4)}` : "",
   status: user.status,
+  proUntil: user.proUntil || "",
+  awaitingProOrder: user.awaitingProOrder || "",
   createdAt: user.createdAt,
 });
 

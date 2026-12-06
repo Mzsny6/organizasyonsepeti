@@ -11,7 +11,7 @@
 //   POST /api/v1/listings/:id/request    { name, eventDate, guests, event, message, phone? }  Teklif talebi
 //   GET  /api/v1/firms/:id/reviews                                 Firmanın yayındaki değerlendirmeleri
 //   POST /api/v1/firms/:id/reviews       { rating, comment, name } Değerlendirme (teklif istemiş, doğrulanmış müşteri)
-//   POST /api/v1/promotions/apply        { code, package, category } İndirimli fiyatı hesaplar
+//   POST /api/v1/promotions/apply        { code, package, tier }   Pro üyelik indirimli fiyatını hesaplar
 //   POST /api/v1/analytics/click         { listingId, type }       İletişim butonu tıklaması
 //   POST /api/v1/analytics/view          { listingId }             İlan görüntülenmesi
 //   POST /api/v1/analytics/pageview      { path, ref, utm, q }     Sayfa görüntüleme (anonim site istatistiği)
@@ -24,7 +24,16 @@ import { busyDays, listBookings } from "../lib/bookings.mjs";
 import { getContent } from "../lib/content.mjs";
 import { fail, handleError, json, readJson } from "../lib/http.mjs";
 import { DAY, HOUR, countHit, isLimited } from "../lib/limits.mjs";
-import { createReport, getListing, isLive, listingPath, readIndex, searchIndex } from "../lib/listings.mjs";
+import {
+  createReport,
+  getListing,
+  isLive,
+  isProListing,
+  listingPath,
+  readIndex,
+  searchIndex,
+} from "../lib/listings.mjs";
+import { isPro } from "../lib/pro.mjs";
 import { quote } from "../lib/orders.mjs";
 import { priceTable } from "../lib/pricing.mjs";
 import { parseSearch } from "../lib/render/search.mjs";
@@ -137,8 +146,9 @@ async function sendRequest(req, context, listing, content) {
     countClick(listing.id, "request"),
     recordEvent("request"),
   ]);
-  if (content.security.requestSms) {
-    const owner = await getUser(listing.userId);
+  // Yeni talep SMS'i: panelden herkes için açılabilir; Pro üyelere her zaman gönderilir.
+  const owner = await getUser(listing.userId);
+  if (content.security.requestSms || isPro(owner)) {
     const site = content.settings.siteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "");
     await sendNotice(
       owner?.verifiedPhone,
@@ -268,8 +278,9 @@ export default async (req, context) => {
       });
       return json({
         ...result,
-        items: result.items.map(({ text, userId, rejectReason, credit, awaitingOrder, ...x }) => ({
+        items: result.items.map(({ text, userId, rejectReason, proUntil, ...x }) => ({
           ...x,
+          pro: isProListing({ proUntil }),
           url: listingPath(x),
         })),
       });
@@ -284,9 +295,9 @@ export default async (req, context) => {
       if (await isLimited("promo-check", context.ip, 30, HOUR)) return fail(429, "Çok fazla deneme yapıldı.");
       await countHit("promo-check", context.ip, HOUR);
       const q = await quote(content, {
-        category: body.category,
-        type: "package",
+        type: "pro",
         item: body.package,
+        tier: body.tier,
         promoCode: body.code,
         userId: user?.id,
       });
