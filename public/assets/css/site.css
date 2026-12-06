@@ -2,31 +2,32 @@
 
 :root {
   /* PRD renkleri */
-  --accent: #6c5ce7; /* Canlı güven moru: marka, bağlantılar, seçili durumlar */
-  --accent-hover: #5a4bd6;
-  --accent-soft: #efedfd;
-  --action: #ff7675; /* Sıcak mercan: Hemen Ara, İlan Ver gibi aksiyon butonları */
-  --action-hover: #f45f5e;
-  --action-soft: #ffeded;
+  /* Renkler logodan: turkuaz sepet, mercan ve hardal balonlar. Koyu tonlar beyaz yazıyla okunaklıdır. */
+  --accent: #0e7a85; /* Sepet turkuazı: marka, bağlantılar, seçili durumlar */
+  --accent-hover: #0b6a73;
+  --accent-soft: #e3f3f5;
+  --action: #c2514a; /* Balon mercanı: Hemen Ara, İlan Ver gibi aksiyon butonları */
+  --action-hover: #a94540;
+  --action-soft: #fcebe9;
   --success: #00b894; /* Onay & doğrulama: WhatsApp ve onaylı hesaplar */
   --success-hover: #00a383;
   --success-soft: #e0f7f1;
   --bg: #f8f9fa;
-  --bg-tint: #f1effd;
+  --bg-tint: #eef7f8;
   --surface: #ffffff;
   --ink: #2d3436;
   --ink-soft: #4b5558;
   --muted: #7d8689;
   --line: #e5e7eb;
-  --arch: linear-gradient(170deg, #f3f1fe 0%, #e6e2fc 100%);
-  --b1: #a29bfe;
-  --b1-deep: #6c5ce7;
-  --b2: #ffb3b3;
-  --b2-deep: #ff7675;
-  --b3: #7ee8cd;
-  --b3-deep: #00b894;
+  --arch: linear-gradient(170deg, #f2fafb 0%, #dcf0f2 100%);
+  --b1: #8fd0d6;
+  --b1-deep: #3fa3ad;
+  --b2: #f4b1a9;
+  --b2-deep: #d9665d;
+  --b3: #f3dc94;
+  --b3-deep: #e0b84f;
   --b4: #ffffff;
-  --b4-deep: #e3e0f7;
+  --b4-deep: #d7ecef;
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-body: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius: 22px;
@@ -320,7 +321,7 @@ textarea {
 }
 .logo-text em {
   font-style: normal;
-  color: #c4564d;
+  color: var(--action);
 }
 .main-nav {
   display: flex;
@@ -530,7 +531,8 @@ textarea {
 .hero h1 em {
   display: block;
   font-style: normal;
-  background: linear-gradient(90deg, var(--accent), var(--action));
+  /* Turkuazdan mercana geçiş ortada griye döndüğü için sepetin iki turkuaz tonu */
+  background: linear-gradient(90deg, var(--accent), #1fa0ab);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -2518,11 +2520,11 @@ textarea {
   border: 2px solid transparent;
   background:
     linear-gradient(var(--surface), var(--surface)) padding-box,
-    linear-gradient(135deg, var(--accent), var(--action)) border-box;
-  box-shadow: 0 10px 30px -14px var(--accent);
+    linear-gradient(135deg, var(--action), var(--b3-deep)) border-box;
+  box-shadow: 0 10px 30px -14px var(--action);
 }
 .badge-featured {
-  background: linear-gradient(90deg, var(--accent), var(--action));
+  background: linear-gradient(90deg, var(--accent-hover), var(--accent));
   color: #fff;
 }
 .badge-highlight {
@@ -2688,7 +2690,7 @@ textarea {
 .stars span .icon {
   width: 18px;
   height: 18px;
-  color: #d9d4e7;
+  color: #d5e0e2;
 }
 .stars .is-on .icon {
   color: #f5a623;
@@ -2870,7 +2872,7 @@ textarea {
   opacity: 0;
 }
 .star-input-row label {
-  color: #d9d4e7;
+  color: #d5e0e2;
   cursor: pointer;
   transition: transform 0.15s;
 }

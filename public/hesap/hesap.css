@@ -15,6 +15,36 @@
 .account-nav a:hover {
   color: var(--accent);
 }
+.account-nav a {
+  white-space: nowrap;
+}
+.account-nav .nav-short {
+  display: none;
+}
+/* Dar ekranda logo ile bağlantı üst üste binmesin */
+@media (max-width: 560px) {
+  .account-page .header-inner {
+    gap: 12px;
+  }
+  .account-page .logo {
+    gap: 8px;
+    font-size: 17px;
+  }
+  .account-page .logo-mark {
+    height: 36px;
+  }
+  .account-nav .nav-long {
+    display: none;
+  }
+  .account-nav .nav-short {
+    display: inline;
+  }
+}
+@media (max-width: 360px) {
+  .account-page .logo {
+    font-size: 15px;
+  }
+}
 .account-main {
   padding-top: calc(var(--header-h) + 32px);
   padding-bottom: 80px;
@@ -96,6 +126,55 @@
   font-size: 28.8px;
   font-weight: 800;
   letter-spacing: -0.02em;
+}
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.auth-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  transition:
+    background 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+.auth-tab .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.auth-tab:hover {
+  color: var(--ink);
+}
+.auth-tab.is-active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+@media (max-width: 420px) {
+  .auth-tab {
+    font-size: 13.5px;
+  }
+  .auth-tab .icon {
+    display: none;
+  }
 }
 .auth-sub {
   margin-top: -8px;
@@ -1219,7 +1298,7 @@
   letter-spacing: 1px;
 }
 .rv-stars i {
-  color: #d9d4e7;
+  color: #d5e0e2;
   font-style: normal;
 }
 .rv-summary {

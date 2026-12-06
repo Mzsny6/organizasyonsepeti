@@ -387,7 +387,8 @@ function renderAuth(mode) {
         }
       },
     },
-    h("h1", {}, mode === "login" ? "Organizatör girişi" : "Organizatör hesabı açın"),
+    mode === "login" ? authTabs("giris") : null,
+    h("h1", {}, mode === "login" ? "Firma girişi" : "Organizatör hesabı açın"),
     h(
       "p",
       { class: "auth-sub" },
@@ -420,27 +421,161 @@ function renderAuth(mode) {
     h(
       "section",
       { class: "auth" },
-      h(
-        "aside",
-        { class: "auth-aside" },
-        h("p", { class: "eyebrow" }, "Organizatörler için"),
-        h("h2", {}, "İşinizi büyütün, komisyon ödemeyin"),
-        h(
-          "ul",
-          {},
-          [
-            "Müşteriler sizi doğrudan telefon ve WhatsApp'tan arar",
-            "Hizmet türünüze göre uygun fiyatlı ilan paketleri",
-            "Vitrin ve kategori üst sıra ile öne çıkın",
-            "Randevu takvimi ve çifte rezervasyon uyarısı",
-            "Kötü niyetli müşterilere karşı kara liste koruması",
-          ].map((t) => h("li", {}, ic("check"), h("span", {}, t))),
-        ),
-      ),
+      authAside("Organizatörler için", "İşinizi büyütün, komisyon ödemeyin", [
+        "Müşteriler sizi doğrudan telefon ve WhatsApp'tan arar",
+        "Hizmet türünüze göre uygun fiyatlı ilan paketleri",
+        "Vitrin ve kategori üst sıra ile öne çıkın",
+        "Randevu takvimi ve çifte rezervasyon uyarısı",
+        "Kötü niyetli müşterilere karşı kara liste koruması",
+      ]),
       form,
     ),
   );
   form.querySelector("input")?.focus();
+}
+
+// Giriş ekranındaki "Firma girişi / Müşteri girişi" sekmeleri.
+function authTabs(active) {
+  const tab = (hash, label, icon) =>
+    h(
+      "a",
+      {
+        href: `#${hash}`,
+        class: `auth-tab${active === hash ? " is-active" : ""}`,
+        "aria-current": active === hash ? "page" : null,
+      },
+      ic(icon),
+      h("span", {}, label),
+    );
+  return h(
+    "nav",
+    { class: "auth-tabs", "aria-label": "Giriş türü" },
+    tab("giris", "Firma girişi", "store"),
+    tab("musteri", "Müşteri girişi (SMS)", "phone"),
+  );
+}
+
+function authAside(eyebrow, title, items) {
+  return h(
+    "aside",
+    { class: "auth-aside" },
+    h("p", { class: "eyebrow" }, eyebrow),
+    h("h2", {}, title),
+    h(
+      "ul",
+      {},
+      items.map((t) => h("li", {}, ic("check"), h("span", {}, t))),
+    ),
+  );
+}
+
+// Müşteri girişi: şifre yok; cep telefonuna gelen SMS koduyla giriş yapılır (ilk girişte hesap açılır).
+function renderClientLogin() {
+  document.title = `Müşteri girişi | ${state.siteName}`;
+  const status = statusLine();
+  const phone = h("input", {
+    name: "phone",
+    type: "tel",
+    autocomplete: "tel",
+    inputmode: "tel",
+    required: true,
+    placeholder: "05xx xxx xx xx",
+  });
+  const code = h("input", {
+    name: "code",
+    inputmode: "numeric",
+    autocomplete: "one-time-code",
+    maxlength: 6,
+    placeholder: "••••••",
+  });
+  const codeStep = h("div", { class: "auth-step", hidden: true }, field("SMS ile gelen kod", code));
+  const submit = h("button", { class: "btn btn-primary btn-block", type: "submit" }, "Kod gönder");
+  const change = h(
+    "p",
+    { class: "auth-alt", hidden: true },
+    h(
+      "button",
+      {
+        type: "button",
+        class: "link-btn",
+        onclick: () => {
+          codeStep.hidden = true;
+          change.hidden = true;
+          phone.readOnly = false;
+          code.value = "";
+          submit.textContent = "Kod gönder";
+          setStatus(status, "");
+          phone.focus();
+        },
+      },
+      "Numarayı değiştir ya da kodu yeniden gönder",
+    ),
+  );
+  const form = h(
+    "form",
+    {
+      class: "auth-form",
+      novalidate: true,
+      onsubmit: async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        try {
+          if (codeStep.hidden) {
+            setStatus(status, "Kod gönderiliyor…");
+            const { sentTo } = await api("/api/v1/auth/send-otp", { method: "POST", body: { phone: phone.value } });
+            codeStep.hidden = false;
+            change.hidden = false;
+            phone.readOnly = true;
+            submit.textContent = "Giriş yap";
+            setStatus(status, `${sentTo} numarasına 6 haneli bir kod gönderdik.`, "success");
+            code.focus();
+          } else {
+            await api("/api/v1/auth/verify-otp", {
+              method: "POST",
+              body: { phone: phone.value, code: code.value },
+              quiet401: true,
+            });
+            await refreshMe();
+            toast("Hoş geldiniz!", "success");
+            route();
+          }
+        } catch (err) {
+          setStatus(status, err.message, "error");
+        } finally {
+          submit.disabled = false;
+        }
+      },
+    },
+    authTabs("musteri"),
+    h("h1", {}, "Müşteri girişi"),
+    h(
+      "p",
+      { class: "auth-sub" },
+      "Şifreye gerek yok: cep telefonunuza gelen kodla girin, gönderdiğiniz teklif taleplerini takip edin.",
+    ),
+    field("Cep telefonu", phone),
+    codeStep,
+    status,
+    submit,
+    change,
+    h("p", { class: "auth-switch" }, "Hizmet mi veriyorsunuz? ", h("a", { href: "#kayit" }, "Organizatör hesabı açın")),
+  );
+
+  fill(
+    app,
+    h(
+      "section",
+      { class: "auth" },
+      authAside("Etkinlik sahipleri için", "Şifre yok, SMS kodu yeter", [
+        "Gönderdiğiniz teklif taleplerini tek yerden takip edin",
+        "Firmanın talebinizi inceleyip incelemediğini görün",
+        "Organizatörlerin telefon ve WhatsApp bilgilerine ulaşın",
+        "Hizmet aldığınız firmaları değerlendirin",
+      ]),
+      form,
+    ),
+  );
+  phone.focus();
 }
 
 // Şifremi unuttum: hesaba kayıtlı doğrulanmış telefona gelen SMS koduyla yeni şifre belirlenir.
@@ -605,7 +740,7 @@ function renderClient() {
             await api("/api/account", { method: "DELETE", body: {} });
             state.user = null;
             toast("Hesabınız silindi.");
-            go("giris");
+            go("musteri");
           },
         },
         "Hesabımı ve verilerimi sil",
@@ -671,10 +806,11 @@ function shell(page) {
 }
 
 async function logout() {
+  const client = state.user && !isOrganizer();
   await api("/api/account/logout", { method: "POST", body: {} }).catch(() => {});
   state.user = null;
   toast("Çıkış yapıldı.");
-  go("giris");
+  go(client ? "musteri" : "giris");
 }
 
 /* ---------- İlanlarım ---------- */
@@ -1945,10 +2081,11 @@ function route() {
   if (!state.user) {
     if (page === "yeni-ilan") state.returnTo = "yeni-ilan";
     if (page === "sifre") return renderReset();
+    if (page === "musteri") return renderClientLogin();
     return renderAuth(page === "kayit" ? "register" : "login");
   }
   if (!isOrganizer()) return page === "kayit" ? renderAuth("register") : renderClient();
-  if (page === "giris" || page === "kayit" || !page) return go("ilanlarim");
+  if (page === "giris" || page === "kayit" || page === "musteri" || !page) return go("ilanlarim");
   const view = shell(page === "duzenle" ? "ilanlarim" : page);
   const failed = (err) =>
     fill(view, h("div", { class: "empty-state is-compact" }, h("h2", {}, "Bir sorun oluştu"), h("p", {}, err.message)));

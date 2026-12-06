@@ -4,7 +4,7 @@ import { dopingActive, formatPrice, listingPath } from "../listings.mjs";
 import { searchPath } from "./urls.mjs";
 
 // CSS/JS değiştiğinde tarayıcı önbelleğini kırmak için artırın.
-export const ASSET_VERSION = "9";
+export const ASSET_VERSION = "10";
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]);
@@ -237,7 +237,8 @@ function siteFooter(c) {
         <h4>Site</h4>
         <a href="/ilanlar">Tüm ilanlar</a>
         <a href="/hesap/#yeni-ilan">İlan ver</a>
-        <a href="/hesap/">Organizatör girişi</a>
+        <a href="/hesap/">Firma girişi</a>
+        <a href="/hesap/#musteri">Müşteri girişi</a>
         <a href="/favoriler">Favorilerim</a>
         ${s.playStoreUrl ? `<a class="play-link" href="${esc(safeUrl(s.playStoreUrl))}" target="_blank" rel="noopener">${icon("phone")}Android uygulaması</a>` : ""}
         <a href="/iletisim">İletişim</a>
@@ -262,7 +263,7 @@ export function layout(c, { title, description, path, ogImage, body, home = fals
   const url = absoluteUrl(c, path);
   const image = absoluteUrl(
     c,
-    imageUrl(safeUrl(ogImage) || safeUrl(s.ogImage) || "/assets/img/og-default.jpg", 1200, 630),
+    imageUrl(safeUrl(ogImage) || safeUrl(s.ogImage) || `/assets/img/og-default.jpg?v=${ASSET_VERSION}`, 1200, 630),
   );
   return `<!doctype html>
 <html lang="tr">
@@ -280,7 +281,7 @@ ${noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" hr
 <meta property="og:url" content="${esc(url)}">
 <meta property="og:image" content="${esc(image)}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#6c5ce7">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/assets/img/favicon.png" type="image/png" sizes="96x96">${googleVerification(s.googleVerification) ? `\n<meta name="google-site-verification" content="${googleVerification(s.googleVerification)}">` : ""}
 <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
