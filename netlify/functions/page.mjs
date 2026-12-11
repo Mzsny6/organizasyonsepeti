@@ -98,13 +98,14 @@ async function searchPage(c, url, path) {
   return html(renderSearch(c, await loadIndex(), params));
 }
 
-async function firmPage(c, param) {
+// search: firma adı değişse de eski bağlantıdaki davet kodu (?davet=) yönlendirmede korunur.
+async function firmPage(c, param, search = "") {
   const owner = await getUser(parseFirmParam(param));
   if (!owner || (owner.role || "organizer") !== "organizer" || owner.status === "banned") {
     return html(renderNotFound(c, "Bu firma sayfası bulunamadı."), { status: 404 });
   }
   const path = firmPath({ company: owner.company, userId: owner.id });
-  if (`/firma/${param}` !== path) return new Response(null, { status: 301, headers: { Location: path } });
+  if (`/firma/${param}` !== path) return new Response(null, { status: 301, headers: { Location: path + search } });
   const [index, reviews] = await Promise.all([loadIndex(), publishedReviews(owner.id)]);
   return html(renderFirm(c, owner, index, reviews));
 }
@@ -129,7 +130,7 @@ export default async (req, context) => {
     if (path === "/") return html(renderHome(content, await loadIndex()));
     if (path === "/ilanlar" || /^\/(hizmet|il|etkinlik)\//.test(path)) return await searchPage(content, url, path);
     if (path.startsWith("/ilan/")) return await listingPage(content, context.params?.slug);
-    if (path.startsWith("/firma/")) return await firmPage(content, context.params?.slug);
+    if (path.startsWith("/firma/")) return await firmPage(content, context.params?.slug, url.search);
     if (path === "/favoriler") {
       return html(renderFavorites(content, await loadIndex(), favoriteIds(req)), { cacheable: false });
     }

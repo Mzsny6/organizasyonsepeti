@@ -1,17 +1,24 @@
 // Firma değerlendirmeleri (1-5 yıldız ve yorum).
-// Yalnızca o firmaya site üzerinden teklif talebi gönderen, telefonu doğrulanmış müşteriler yazabilir;
-// yorumlar yönetici onayından sonra yayınlanır, firma yayındaki yoruma yanıt verebilir.
+// Telefonu doğrulanmış iki tür müşteri yazabilir: firmaya site üzerinden teklif talebi gönderenler ve
+// firmanın davet bağlantısı gönderdiği numaranın sahibi (telefonla ya da WhatsApp'tan anlaşılan işler için).
+// Yorumlar yönetici onayından sonra yayınlanır, firma yayındaki yoruma yanıt verebilir.
 //   f/<organizatör>  firmanın tüm değerlendirmeleri
+//   i/<organizatör>  firmanın gönderdiği değerlendirme davetleri (numaraya bağlı, 30 gün geçerli)
 //   summary          yayındaki değerlendirmelerin firma bazında ortalaması { <organizatör>: { avg, count } }
 import { getStore } from "@netlify/blobs";
 import { randomBytes } from "node:crypto";
 import { HttpError } from "./http.mjs";
 import { hasRequested } from "./requests.mjs";
+import { formatPhone, maskPhone, normalizeMobile } from "./users.mjs";
 
 const store = () => getStore({ name: "reviews", consistency: "strong" });
 export const REVIEW_ID = /^\d{13}-[a-f0-9]{8}$/;
 export const REVIEW_STATUSES = { pending: "Onay bekliyor", published: "Yayında", rejected: "Reddedildi" };
+export const INVITE_TOKEN = /^[A-Za-z0-9_-]{16}$/;
 const MAX_PER_FIRM = 1000;
+const INVITE_DAYS = 30;
+const INVITE_KEEP_DAYS = 120;
+const MAX_INVITES = 300;
 
 const clean = (value, max) =>
   String(value ?? "")
@@ -60,6 +67,7 @@ async function update(key, mutate) {
 }
 
 const firmKey = (organizerId) => `f/${organizerId}`;
+const inviteKey = (organizerId) => `i/${organizerId}`;
 export const listReviews = async (organizerId) => (await store().get(firmKey(organizerId), { type: "json" })) || [];
 export const publishedReviews = async (organizerId) =>
   (await listReviews(organizerId)).filter((r) => r.status === "published");
@@ -76,15 +84,88 @@ async function refreshSummary(organizerId, reviews) {
   });
 }
 
+/* ---------- Değerlendirme davetleri ---------- */
+
+const inviteStatus = (invite, now = new Date().toISOString()) =>
+  invite.usedAt ? "used" : invite.expiresAt < now ? "expired" : "pending";
+
+// Firma panelinde gösterilen biçim: numara açık yazılır (firma zaten müşterisinin numarasını biliyor).
+export const publicInvite = (invite) => ({
+  token: invite.token,
+  name: invite.name,
+  phone: formatPhone(invite.phone),
+  wa: invite.phone,
+  status: inviteStatus(invite),
+  createdAt: invite.createdAt,
+  expiresAt: invite.expiresAt,
+  usedAt: invite.usedAt,
+});
+
+export const listInvites = async (organizerId) =>
+  ((await store().get(inviteKey(organizerId), { type: "json" })) || []).map(publicInvite);
+
+// Aynı numaraya bekleyen bir davet varsa yenisi açılmaz; süresi uzatılıp aynı bağlantı döner.
+export async function createInvite(organizer, input) {
+  const phone = normalizeMobile(input.phone);
+  if (!phone) throw new HttpError(400, "Lütfen müşterinizin cep telefonu numarasını yazın (05xx xxx xx xx).");
+  if (phone === organizer.verifiedPhone) throw new HttpError(400, "Kendi numaranıza davet gönderemezsiniz.");
+  const name = clean(input.name, 60);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + INVITE_DAYS * 864e5).toISOString();
+  const keepAfter = new Date(now.getTime() - INVITE_KEEP_DAYS * 864e5).toISOString();
+  let invite = null;
+  await update(inviteKey(organizer.id), (list) => {
+    const kept = list.filter((x) => x.createdAt >= keepAfter || x.usedAt);
+    const existing = kept.find((x) => x.phone === phone && !x.usedAt);
+    if (existing) {
+      invite = Object.assign(existing, { expiresAt, name: name || existing.name });
+      return kept;
+    }
+    invite = { token: randomBytes(12).toString("base64url"), phone, name, createdAt: nowIso, expiresAt, usedAt: "" };
+    return [invite, ...kept].slice(0, MAX_INVITES);
+  });
+  return publicInvite(invite);
+}
+
+async function findInvite(organizerId, token) {
+  if (!INVITE_TOKEN.test(String(token || ""))) return null;
+  const list = (await store().get(inviteKey(organizerId), { type: "json" })) || [];
+  return list.find((x) => x.token === token) || null;
+}
+
+const markInviteUsed = (organizerId, token, reviewId) =>
+  update(inviteKey(organizerId), (list) =>
+    list.map((x) => (x.token === token && !x.usedAt ? { ...x, usedAt: new Date().toISOString(), reviewId } : x)),
+  );
+
+// Değerlendirme hakkı: teklif talebi ya da bu numaraya gönderilmiş, süresi geçmemiş davet.
+async function reviewSource(organizer, author, token) {
+  if (await hasRequested(author.id, organizer.id)) return { source: "request" };
+  const invite = token ? await findInvite(organizer.id, token) : null;
+  if (!invite) {
+    throw new HttpError(
+      403,
+      "Değerlendirme yalnızca bu firmaya sitemiz üzerinden teklif talebi gönderen ya da firmanın davet ettiği müşteriler tarafından yazılabilir.",
+    );
+  }
+  if (invite.phone !== author.verifiedPhone) {
+    throw new HttpError(
+      403,
+      `Bu davet ${maskPhone(invite.phone)} numarası için oluşturuldu. Lütfen o numarayla doğrulama yapın.`,
+      { wrongPhone: true },
+    );
+  }
+  if (inviteStatus(invite) === "expired") {
+    throw new HttpError(403, "Bu davet bağlantısının süresi doldu. Firmadan yeni bir bağlantı isteyebilirsiniz.");
+  }
+  return { source: "invite", invite };
+}
+
 export async function createReview(organizer, author, input) {
   const data = validateReview(input);
   if (author.id === organizer.id) throw new HttpError(400, "Kendi firmanızı değerlendiremezsiniz.");
-  if (!(await hasRequested(author.id, organizer.id))) {
-    throw new HttpError(
-      403,
-      "Değerlendirme yalnızca bu firmaya sitemiz üzerinden teklif talebi gönderen müşteriler tarafından yazılabilir.",
-    );
-  }
+  const { source, invite } = await reviewSource(organizer, author, input.invite);
   const now = new Date().toISOString();
   const review = {
     id: `${Date.now()}-${randomBytes(4).toString("hex")}`,
@@ -92,6 +173,7 @@ export async function createReview(organizer, author, input) {
     company: organizer.company,
     authorId: author.id,
     ...data,
+    source,
     status: "pending",
     reply: "",
     replyAt: "",
@@ -104,6 +186,7 @@ export async function createReview(organizer, author, input) {
     }
     return [review, ...list].slice(0, MAX_PER_FIRM);
   });
+  if (invite) await markInviteUsed(organizer.id, invite.token, review.id);
   return review;
 }
 
@@ -150,7 +233,7 @@ export async function allReviews() {
 
 // Hesap silinince: firmanın değerlendirmeleri ve üyenin yazdığı değerlendirmeler silinir.
 export async function deleteUserReviews(userId) {
-  await store().delete(firmKey(userId));
+  await Promise.all([store().delete(firmKey(userId)), store().delete(inviteKey(userId))]);
   await update("summary", (summary) => {
     delete summary[userId];
     return summary;

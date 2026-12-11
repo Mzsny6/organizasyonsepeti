@@ -362,6 +362,62 @@ test("değerlendirme: yalnızca teklif isteyen müşteri yazar, yönetici onayla
   assert.equal((await client.get(url)).data.reviews[0].reply, "Teşekkür ederiz!");
 });
 
+test("değerlendirme daveti: firma numaraya bağlı bağlantı gönderir, yalnızca o numara yorum yazar", async () => {
+  const organizerId = (await organizer.get("/api/account/me")).data.user.id;
+  const url = `/api/v1/firms/${organizerId}/reviews`;
+  const INVITED = "905301234567";
+  const review = { rating: 5, name: "Selin Aksoy", comment: "Kına gecemizde her şey çok güzeldi, zamanında geldiler." };
+
+  assert.equal((await client.post("/api/account/review-invites", { phone: INVITED })).status, 403, "ziyaretçi davet açamaz");
+  assert.equal((await organizer.post("/api/account/review-invites", { phone: "12345" })).status, 400);
+
+  const created = await organizer.post("/api/account/review-invites", { phone: "0530 123 45 67", name: "Selin" });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const { invite } = created.data;
+  assert.match(invite.token, /^[A-Za-z0-9_-]{16}$/);
+  assert.equal(invite.wa, INVITED);
+  assert.equal(invite.status, "pending");
+  const link = new URL(invite.url);
+  assert.match(link.pathname, /^\/firma\/.+-[a-f0-9]{12}$/);
+  assert.equal(link.searchParams.get("davet"), invite.token);
+  assert.equal(link.hash, "#degerlendir");
+  const renamed = await client.get(link.pathname.replace(/^\/firma\/[^/]*-/, "/firma/eski-ad-") + link.search);
+  assert.equal(renamed.status, 301);
+  assert.equal(renamed.headers.get("location"), link.pathname + link.search, "yönlendirmede davet kodu korunur");
+  const again = await organizer.post("/api/account/review-invites", { phone: INVITED });
+  assert.equal(again.data.invite.token, invite.token, "aynı numaraya bekleyen davet tekrar kullanılır");
+  assert.equal(again.data.invite.name, "Selin");
+
+  // Başka numarayla doğrulanmış biri bağlantıyı kullanamaz
+  const other = new Client(server.base);
+  await verifyPhone(other, "905301234568");
+  const wrong = await other.post(url, { ...review, invite: invite.token });
+  assert.equal(wrong.status, 403);
+  assert.equal(wrong.data.wrongPhone, true);
+  assert.match(wrong.data.error, /0530 \*\*\* \*\* 67/);
+
+  const invited = new Client(server.base);
+  await verifyPhone(invited, INVITED);
+  assert.equal((await invited.post(url, review)).status, 403, "davetsiz yorum yazılamaz");
+  assert.equal((await invited.post(url, { ...review, invite: "AAAAAAAAAAAAAAAA" })).status, 403, "yanlış kod");
+  const posted = await invited.post(url, { ...review, invite: invite.token });
+  assert.equal(posted.status, 201, JSON.stringify(posted.data));
+  assert.equal((await invited.post(url, { ...review, invite: invite.token })).status, 409, "ikinci yorum yazılamaz");
+
+  const invites = (await organizer.get("/api/account/review-invites")).data.invites;
+  assert.equal(invites.length, 1);
+  assert.equal(invites[0].status, "used");
+  assert.ok(invites[0].url.includes(`davet=${invite.token}`));
+
+  const pending = (await admin.get("/api/admin/reviews")).data.reviews.find((r) => r.authorName === "Selin A.");
+  assert.equal(pending.source, "invite");
+  assert.equal(pending.status, "pending");
+  await admin.req("PATCH", `/api/admin/reviews/${organizerId}/${pending.id}`, { status: "published" });
+  const visible = (await client.get(url)).data;
+  assert.equal(visible.summary.count, 2);
+  assert.ok(visible.reviews.some((r) => r.authorName === "Selin A."));
+});
+
 test("ajanda: saat aralığı, günlük kapasite, kapalı gün ve telefon takvimi", async () => {
   const date = new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10);
   const base = { clientName: "Zeynep Arslan", clientPhone: "0533 444 55 66", eventDate: date, status: "confirmed" };
@@ -481,8 +537,12 @@ test("hesap silinince teklif talepleri de silinir", async () => {
   assert.equal(requests.length, 0);
   const organizerId = (await organizer.get("/api/account/me")).data.user.id;
   const reviews = (await organizer.get(`/api/v1/firms/${organizerId}/reviews`)).data;
-  assert.equal(reviews.reviews.length, 0, "silinen üyenin yorumu da silinir");
-  assert.equal(reviews.summary, null);
+  assert.deepEqual(
+    reviews.reviews.map((r) => r.authorName),
+    ["Selin A."],
+    "silinen üyenin yorumu da silinir, davetle yazılan kalır",
+  );
+  assert.deepEqual(reviews.summary, { avg: 5, count: 1 });
 });
 
 test("ziyaret istatistikleri: çerezsiz sayım, kaynaklar ve olaylar", async () => {
@@ -514,7 +574,7 @@ test("ziyaret istatistikleri: çerezsiz sayım, kaynaklar ve olaylar", async () 
     r.hours.reduce((a, b) => a + b, 0),
     3,
   );
-  assert.deepEqual(r.totals.events, { signup: 2, listing: 1, phone: 1, request: 1, review: 1 });
+  assert.deepEqual(r.totals.events, { signup: 2, listing: 1, phone: 1, request: 1, review: 2 });
   assert.equal((await new Client(server.base).get("/api/admin/analytics")).status, 401, "yalnızca yönetici görür");
   assert.equal((await admin.get("/api/admin/summary")).data.today.views, 3);
 });

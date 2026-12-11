@@ -61,7 +61,7 @@ function reviewsSection(owner, reviews, summary) {
             : `<p class="review-count">Henüz değerlendirme yok.</p>`
         }
         <button type="button" class="btn btn-primary btn-block" data-open-review>${icon("star")}Değerlendirme yaz</button>
-        <p class="review-note">${icon("shield")}<span>Yalnızca bu firmaya sitemiz üzerinden teklif isteyen, telefonu doğrulanmış müşteriler değerlendirme yazabilir. Yorumlar yayından önce incelenir.</span></p>
+        <p class="review-note">${icon("shield")}<span>Yalnızca bu firmaya sitemiz üzerinden teklif isteyen ya da firmanın davet bağlantısı gönderdiği, telefonu doğrulanmış müşteriler değerlendirme yazabilir. Yorumlar yayından önce incelenir.</span></p>
         <p class="form-status" data-review-status role="status" aria-live="polite"></p>
       </aside>
       <div class="review-list">

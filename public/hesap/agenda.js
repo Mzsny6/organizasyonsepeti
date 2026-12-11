@@ -1,6 +1,7 @@
 // Organizatör ajandası: ay / hafta / liste görünümü, iş ve kapalı gün kayıtları, ödeme takibi,
-// çakışma uyarısı, telefon takvimine abonelik (ICS) ve müşteriye WhatsApp teyit mesajı.
+// çakışma uyarısı, telefon takvimine abonelik (ICS), müşteriye WhatsApp teyit mesajı ve iş bitince yorum daveti.
 import { api, fill, fmtDay, fmtPrice, h, ic, toast } from "/assets/js/ui.js";
+import { sendReviewInvite } from "/hesap/invite.js";
 
 export const BOOKING_STATUSES = { option: "Opsiyon", confirmed: "Kesinleşti", done: "Tamamlandı", cancelled: "İptal" };
 const TONE = { option: "warn", confirmed: "ok", done: "accent", cancelled: "muted" };
@@ -75,8 +76,23 @@ export async function renderAgenda(root, ctx) {
 
   /* ---------- Kayıt kartı ---------- */
 
+  // Geçmiş ya da tamamlanmış işte teyit yerine yorum daveti gönderilir.
+  const askReview = async (e, b) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+      await sendReviewInvite({ phone: b.clientPhone, name: b.clientName }, state.user.company);
+      toast("WhatsApp açıldı. Mesajı gönderdiğinizde davet müşterinize ulaşır.", "success");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  };
+
   const row = (b, { compact = false } = {}) => {
     const wa = isJob(b) && waNumber(b.clientPhone);
+    const finished = isJob(b) && active(b) && (b.status === "done" || b.eventDate < today);
     const rest = remaining(b);
     return h(
       "article",
@@ -108,7 +124,19 @@ export async function renderAgenda(root, ctx) {
             "div",
             { class: "ag-item-side" },
             isJob(b) ? h("span", { class: `status status-${TONE[b.status]}` }, BOOKING_STATUSES[b.status]) : null,
-            wa
+            wa && finished
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    class: "btn btn-whatsapp btn-sm",
+                    title: "Müşteriye değerlendirme bağlantısı gönder",
+                    onclick: (e) => askReview(e, b),
+                  },
+                  ic("star"),
+                  "Yorum iste",
+                )
+              : wa
               ? h(
                   "a",
                   {

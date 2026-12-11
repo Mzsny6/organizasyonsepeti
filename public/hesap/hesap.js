@@ -1,6 +1,7 @@
 // Üye hesabı: giriş/kayıt, ilanlar, Pro üyelik (Paketim) ve doping satın alma, ödemeler, randevu takvimi ve profil.
 import { CITY_NAMES, districtsOf } from "/assets/js/locations.js";
 import { isoDate, renderAgenda } from "/hesap/agenda.js";
+import { inviteWhatsApp, sendReviewInvite } from "/hesap/invite.js";
 import {
   api,
   fill,
@@ -1997,10 +1998,119 @@ async function renderRequests(view) {
 const starLine = (n) =>
   h("span", { class: "rv-stars", "aria-label": `5 üzerinden ${n} puan` }, "★".repeat(n), h("i", {}, "★".repeat(5 - n)));
 
+const INVITE_STATUS = { pending: ["Bekliyor", "warn"], used: ["Yorum yazdı", "ok"], expired: ["Süresi doldu", "muted"] };
+
+// Telefonla ya da WhatsApp'tan anlaşılan müşteriye numaraya bağlı değerlendirme bağlantısı gönderme
+function invitePanel(invites) {
+  const company = state.user.company;
+  const status = statusLine();
+  const name = h("input", { maxlength: 60, autocomplete: "off", placeholder: "Örn. Ayşe Yılmaz" });
+  const phone = h("input", { type: "tel", inputmode: "tel", autocomplete: "off", placeholder: "05xx xxx xx xx" });
+  const linkField = h("div");
+  const list = h("ul", { class: "invite-list" });
+
+  const renderList = () =>
+    fill(
+      list,
+      ...invites.slice(0, 10).map((inv) => {
+        const [label, tone] = INVITE_STATUS[inv.status];
+        return h(
+          "li",
+          {},
+          h("div", { class: "invite-who" }, h("strong", {}, inv.name || inv.phone), inv.name ? h("small", {}, inv.phone) : null),
+          h("small", { class: "muted" }, fmtDate(inv.createdAt)),
+          h("span", { class: `status status-${tone}` }, label),
+          inv.status === "pending"
+            ? h(
+                "a",
+                { class: "btn btn-light btn-sm", href: inviteWhatsApp(inv, company), target: "_blank", rel: "noopener" },
+                "Tekrar gönder",
+              )
+            : null,
+        );
+      }),
+    );
+  const remember = (invite) => {
+    invites = [invite, ...invites.filter((x) => x.token !== invite.token)];
+    renderList();
+    const input = h("input", { readonly: true, value: invite.url, onfocus: (e) => e.target.select() });
+    const copy = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-light btn-sm",
+        onclick: async () => {
+          input.select();
+          try {
+            await navigator.clipboard.writeText(invite.url);
+            toast("Bağlantı kopyalandı.", "success");
+          } catch {
+            toast("Bağlantıyı seçip kopyalayabilirsiniz.");
+          }
+        },
+      },
+      "Kopyala",
+    );
+    fill(linkField, field("Davet bağlantısı", h("div", { class: "invite-link" }, input, copy), { wide: true }));
+  };
+  const create = ({ cls, children }, run, message) =>
+    h(
+      "button",
+      {
+        type: "button",
+        class: cls,
+        onclick: async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try {
+            remember(await run());
+            setStatus(status, message, "success");
+          } catch (err) {
+            setStatus(status, err.message, "error");
+          } finally {
+            btn.disabled = false;
+          }
+        },
+      },
+      ...children,
+    );
+  const body = () => ({ phone: phone.value, name: name.value });
+  const whatsapp = create(
+    { cls: "btn btn-whatsapp", children: [ic("whatsapp"), "WhatsApp'tan gönder"] },
+    () => sendReviewInvite(body(), company),
+    "WhatsApp açıldı. Mesajı gönderdiğinizde davet müşterinize ulaşır.",
+  );
+  const linkOnly = create(
+    { cls: "btn btn-light", children: ["Sadece bağlantı oluştur"] },
+    async () => (await api("/api/account/review-invites", { method: "POST", body: body() })).invite,
+    "Bağlantı hazır. SMS ya da istediğiniz bir yolla müşterinize gönderebilirsiniz.",
+  );
+  renderList();
+  return h(
+    "section",
+    { class: "panel invite-panel" },
+    h("h2", {}, "Müşterinizden yorum isteyin"),
+    h(
+      "p",
+      { class: "panel-lead" },
+      "Telefonla ya da WhatsApp'tan anlaştığınız müşterinize ona özel bir bağlantı gönderin. Müşteriniz aynı numarayla SMS doğrulaması yapıp yorum yazabilir. Bağlantı 30 gün geçerlidir.",
+    ),
+    h("div", { class: "form-grid" }, field("Müşterinin adı", name), field("Cep telefonu", phone)),
+    linkField,
+    status,
+    h("div", { class: "panel-actions" }, whatsapp, linkOnly),
+    invites.length ? h("h3", { class: "invite-title" }, "Son davetler") : null,
+    list,
+  );
+}
+
 async function renderReviews(view) {
   document.title = `Yorumlar | ${state.siteName}`;
   fill(view, h("h2", { class: "acc-title" }, "Değerlendirmeler"), h("p", { class: "loading" }, "Yükleniyor…"));
-  const { reviews } = await api("/api/account/reviews");
+  const [{ reviews }, { invites }] = await Promise.all([
+    api("/api/account/reviews"),
+    api("/api/account/review-invites"),
+  ]);
   const avg = reviews.length ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length : 0;
   const card = (r) => {
     const status = statusLine();
@@ -2068,8 +2178,9 @@ async function renderReviews(view) {
     h(
       "p",
       { class: "panel-lead rq-lead" },
-      "Size site üzerinden teklif isteyen müşteriler firmanızı değerlendirebilir. Yorumlar ekibimizin onayından sonra firma sayfanızda ve ilanlarınızda yıldız olarak görünür.",
+      "Size site üzerinden teklif isteyen ya da davet bağlantısı gönderdiğiniz müşteriler firmanızı değerlendirebilir. Yorumlar ekibimizin onayından sonra firma sayfanızda ve ilanlarınızda yıldız olarak görünür.",
     ),
+    invitePanel(invites),
     reviews.length
       ? h("div", { class: "rq-list" }, reviews.map(card))
       : h(
@@ -2080,7 +2191,7 @@ async function renderReviews(view) {
           h(
             "p",
             {},
-            "Teklif talebi gönderen müşterilerinizden firma sayfanızda değerlendirme yazmalarını isteyebilirsiniz.",
+            "Yukarıdan işini bitirdiğiniz müşterilerinize davet gönderin; yorumları onaylandıkça burada görünür.",
           ),
         ),
   );

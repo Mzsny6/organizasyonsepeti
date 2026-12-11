@@ -15,6 +15,7 @@ Site **Netlify** üzerinde çalışır: sayfalar ve API'ler Netlify Functions (N
 - **Firma sayfası** (`/firma/...`): organizatörün yayındaki tüm ilanları.
 - **Favoriler** (`/favoriler`): kalp simgesiyle ilan kaydetme (üyelik gerekmez, tarayıcıda saklanır).
 - **Değerlendirmeler:** firmaya site üzerinden teklif isteyen, telefonu doğrulanmış müşteriler 1-5 yıldız ve yorum yazar; yönetici onayından sonra firma sayfasında yayınlanır, ilan kartlarında yıldız ortalaması görünür.
+- **Değerlendirme daveti:** telefonla ya da WhatsApp'tan anlaşılan işler için firma, panelden (Yorumlar) ya da ajandadaki biten işten müşterisinin numarasına bağlı bir bağlantı gönderir (`/firma/...?davet=<kod>#degerlendir`, 30 gün geçerli). Yorumu yalnızca o numarayı SMS ile doğrulayan kişi yazabilir; yönetim panelinde yorumun davetle geldiği görünür.
 - **Arama motoru sayfaları:** `/hizmet/dugun-salonu`, `/hizmet/dugun-salonu/istanbul`, `/il/istanbul`, `/etkinlik/kina` gibi temiz adresler; altında ilgili il ve hizmet bağlantıları.
 - Ana sayfa vitrini, renkli çerçeve/rozetli ilanlar, kategoride üst sıra (dopingler).
 
@@ -152,13 +153,13 @@ Sonraki sürümlerde `versionCode` her derlemede kendiliğinden artar; Play Cons
 | `POST /api/v1/listings/:id/report`                                       | İlan şikâyeti                                          |
 | `POST /api/v1/listings/:id/request` `{name, eventDate, guests, message}` | Teklif talebi (doğrulanmış numarayla)                  |
 | `GET /api/v1/firms/:id/reviews`                                          | Firmanın yayındaki değerlendirmeleri ve ortalaması     |
-| `POST /api/v1/firms/:id/reviews` `{rating, comment, name}`               | Değerlendirme (firmaya teklif istemiş müşteri)         |
+| `POST /api/v1/firms/:id/reviews` `{rating, comment, name, invite?}`      | Değerlendirme (teklif istemiş ya da davetli müşteri)   |
 | `POST /api/v1/promotions/apply` `{code, package, category}`              | İndirim kodunu doğrular, fiyatı hesaplar               |
 | `POST /api/v1/analytics/click` `{listingId, type}`                       | İletişim butonu tıklaması                              |
 | `GET /api/v1/organizer/calendar?listing=:id`                             | İlandaki dolu günler (oturumla: organizatörün takvimi) |
 | `POST /api/v1/reports/blacklist` `{phone, reason, note}`                 | Kötü niyetli müşteri ihbarı (organizatör)              |
 
-Organizatör işlemleri `/api/account/*`, yönetim işlemleri `/api/admin/*` altındadır.
+Organizatör işlemleri `/api/account/*`, yönetim işlemleri `/api/admin/*` altındadır. Değerlendirme davetleri: `GET/POST /api/account/review-invites` `{phone, name}`.
 
 ## PRD'ye göre durum
 

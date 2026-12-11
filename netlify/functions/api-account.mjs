@@ -22,6 +22,7 @@ import {
   createListing,
   deleteListing,
   deleteUserListings,
+  firmPath,
   getListing,
   isOpen,
   planLimits,
@@ -42,7 +43,14 @@ import {
   listSentRequests,
   updateRequest,
 } from "../lib/requests.mjs";
-import { REVIEW_ID, deleteUserReviews, publishedReviews, replyReview } from "../lib/reviews.mjs";
+import {
+  REVIEW_ID,
+  createInvite,
+  deleteUserReviews,
+  listInvites,
+  publishedReviews,
+  replyReview,
+} from "../lib/reviews.mjs";
 import { sendOtp, smsConfigured, verifyOtp } from "../lib/sms.mjs";
 import { statsFor } from "../lib/stats.mjs";
 import {
@@ -349,6 +357,21 @@ export default async (req, context) => {
         const review = await replyReview(user.id, id, (await readJson(req, 4096)).text);
         await purgeSite();
         return json({ review });
+      }
+      return fail(404, "Bulunamadı.");
+    }
+
+    // Değerlendirme davetleri: telefonla ya da WhatsApp'tan anlaşılan müşteriye gönderilen, numaraya bağlı bağlantı
+    if (section === "review-invites") {
+      const base = content.settings.siteUrl.replace(/\/$/, "") + firmPath({ company: user.company, userId: user.id });
+      const withUrl = (invite) => ({ ...invite, url: `${base}?davet=${invite.token}#degerlendir` });
+      if (!rest[0] && method === "GET") return json({ invites: (await listInvites(user.id)).slice(0, 30).map(withUrl) });
+      if (!rest[0] && method === "POST") {
+        if (await isLimited("review-invite", user.id, 30, DAY))
+          return fail(429, "Bugün için davet sınırına ulaştınız. Yarın tekrar deneyin.");
+        const invite = await createInvite(user, await readJson(req, 1024));
+        await countHit("review-invite", user.id, DAY);
+        return json({ invite: withUrl(invite) }, 201);
       }
       return fail(404, "Bulunamadı.");
     }

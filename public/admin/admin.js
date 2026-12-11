@@ -1604,7 +1604,12 @@ function renderReviewsAdmin() {
                   h("small", {}, fmtDate(r.createdAt)),
                 ),
                 h("strong", {}, `${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}  ${r.company}`),
-                h("span", {}, `Yazan: ${r.authorName}`),
+                h(
+                  "span",
+                  {},
+                  `Yazan: ${r.authorName} · `,
+                  r.source === "invite" ? "Firmanın davetiyle (numara doğrulandı)" : "Site üzerinden teklif istedi",
+                ),
                 h("p", { class: "message-text" }, r.comment),
                 r.reply ? h("p", { class: "message-text" }, h("strong", {}, "Firma yanıtı: "), r.reply) : null,
                 h(
@@ -1700,7 +1705,7 @@ const PAGES = {
   degerlendirmeler: {
     title: "Değerlendirmeler",
     description:
-      "Firmalara yazılan yorumlar. Yalnızca firmaya site üzerinden teklif isteyen, telefonu doğrulanmış müşteriler yazabilir; onayladığınız yorumlar firma sayfasında yayınlanır.",
+      "Firmalara yazılan yorumlar. Yalnızca firmaya site üzerinden teklif isteyen ya da firmanın davet bağlantısı gönderdiği, telefonu doğrulanmış müşteriler yazabilir; onayladığınız yorumlar firma sayfasında yayınlanır. Davetle gelen yorumlarda firmanın kendi tanıdıklarına yazdırmadığından emin olun.",
     render: renderReviewsAdmin,
   },
   mesajlar: { title: "Mesajlar", description: "İletişim sayfasından gelen mesajlar.", render: renderMessages },

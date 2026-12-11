@@ -214,15 +214,15 @@ function setStatus(el, text, type) {
 const otpDialog = $("#dogrulama");
 let otpResolve = null;
 
-// Doğrulama penceresini açar; doğrulama başarılı olunca true ile çözülür.
-function requestVerification() {
+// Doğrulama penceresini açar; doğrulama başarılı olunca true ile çözülür. note: pencerede gösterilecek açıklama.
+function requestVerification(note = "") {
   if (!otpDialog) return Promise.resolve(false);
   const form = $("[data-otp-form]", otpDialog);
   form.reset();
   $("[data-step=code]", form).hidden = true;
   $("[data-step=phone]", form).hidden = false;
   $("[data-otp-submit]", form).textContent = "Kod gönder";
-  setStatus($(".form-status", form), "");
+  setStatus($(".form-status", form), note);
   otpDialog.showModal();
   return new Promise((resolve) => (otpResolve = resolve));
 }
@@ -418,12 +418,15 @@ if (reviewForm && reviewButton) {
   const dialog = reviewForm.closest("dialog");
   const status = $(".form-status", reviewForm);
   const submit = $("button[type=submit]", reviewForm);
+  // Firmanın WhatsApp'tan gönderdiği davet bağlantısı: /firma/...?davet=<kod>#degerlendir
+  const invite = new URLSearchParams(location.search).get("davet") || "";
   // Yorum yazmak için telefon doğrulaması gerekir (sahte yorumları engellemek için).
   const open = async () => {
     reviewButton.disabled = true;
     try {
       const auth = await authStatus();
-      if (!auth.verified && !(await requestVerification())) return;
+      const note = invite ? "Davetin gönderildiği cep telefonu numarasını doğrulayın." : "";
+      if (!auth.verified && !(await requestVerification(note))) return;
       if (!reviewForm.name.value) reviewForm.name.value = remember("os_name");
       setStatus(status, "");
       dialog.showModal();
@@ -432,7 +435,7 @@ if (reviewForm && reviewButton) {
     }
   };
   reviewButton.addEventListener("click", open);
-  if (location.hash === "#degerlendir") open();
+  if (location.hash === "#degerlendir" || invite) open();
   reviewForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!reviewForm.rating.value) return setStatus(status, "Lütfen 1 ile 5 arasında yıldız seçin.", "error");
@@ -441,7 +444,10 @@ if (reviewForm && reviewButton) {
       return setStatus(status, "Lütfen deneyiminizi biraz daha ayrıntılı anlatın (en az 20 karakter).", "error");
     submit.disabled = true;
     try {
-      await postJson(`/api/v1/firms/${reviewForm.dataset.firm}/reviews`, Object.fromEntries(new FormData(reviewForm)));
+      await postJson(`/api/v1/firms/${reviewForm.dataset.firm}/reviews`, {
+        ...Object.fromEntries(new FormData(reviewForm)),
+        invite,
+      });
       remember("os_name", reviewForm.name.value.trim());
       reviewForm.reset();
       dialog.close();
@@ -452,9 +458,10 @@ if (reviewForm && reviewButton) {
         "success",
       );
     } catch (err) {
-      if (err.body?.needsVerification) {
+      if (err.body?.needsVerification || err.body?.wrongPhone) {
+        // Davet başka numara içinse o numarayla yeniden doğrulanır; yazılan yorum formda kalır.
         dialog.close();
-        if (await requestVerification()) open();
+        if (await requestVerification(err.body.wrongPhone ? err.message : "")) open();
         return;
       }
       setStatus(status, err.message, "error");

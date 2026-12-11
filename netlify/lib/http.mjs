@@ -19,10 +19,12 @@ export function json(data, status = 200, headers = {}) {
 
 export const fail = (status, error) => json({ error }, status);
 
+// extra: yanıta eklenecek alanlar (ör. { wrongPhone: true }); istemci hatayı buna göre ele alır.
 export class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, extra) {
     super(message);
     this.status = status;
+    this.extra = extra;
   }
 }
 
@@ -42,7 +44,7 @@ export async function readJson(req, maxBytes = 64 * 1024) {
 }
 
 export function handleError(err) {
-  if (err instanceof HttpError) return fail(err.status, err.message);
+  if (err instanceof HttpError) return json({ error: err.message, ...err.extra }, err.status);
   console.error(err);
   return fail(500, "Beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.");
 }

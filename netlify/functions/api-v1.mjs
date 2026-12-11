@@ -10,7 +10,7 @@
 //   POST /api/v1/listings/:id/report     { reason, message }       İlan şikâyeti
 //   POST /api/v1/listings/:id/request    { name, eventDate, guests, event, message, phone? }  Teklif talebi
 //   GET  /api/v1/firms/:id/reviews                                 Firmanın yayındaki değerlendirmeleri
-//   POST /api/v1/firms/:id/reviews       { rating, comment, name } Değerlendirme (teklif istemiş, doğrulanmış müşteri)
+//   POST /api/v1/firms/:id/reviews       { rating, comment, name, invite? }  Değerlendirme (teklif istemiş ya da davetli, doğrulanmış müşteri)
 //   POST /api/v1/promotions/apply        { code, package, tier }   Pro üyelik indirimli fiyatını hesaplar
 //   POST /api/v1/analytics/click         { listingId, type }       İletişim butonu tıklaması
 //   POST /api/v1/analytics/view          { listingId }             İlan görüntülenmesi
